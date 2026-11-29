@@ -929,13 +929,16 @@ from `secret.yaml`.
          -p '{"operation":{"initiatedBy":{"username":"operator"},"sync":{}}}'
        ```
 
-       An empty `sync` uses each source's `targetRevision` and the
-       Application's own `syncPolicy` options, so it works for the
-       multi-source Applications too. A hard refresh
-       (`argocd.argoproj.io/refresh=hard`) is not enough: it re-compares
-       but does not retry a sync whose retries are exhausted. The Sync
-       button in the UI, or `argocd app sync <name>` with a logged-in CLI,
-       does the same.
+       An empty `sync` uses each source's `targetRevision`, so it works for
+       multi-source Applications too, but none of the Application's
+       `syncPolicy.syncOptions` (`ServerSideApply`, `CreateNamespace`): the
+       apply is client-side, which writes a Secret's values into its
+       `last-applied-configuration` annotation. The Sync button in the UI, or
+       `argocd app sync <name>` with a logged-in CLI, keeps the options;
+       prefer either, and never patch `prod-directive-copilot`
+       ([Sync an Application by hand](runbooks/checks.md#sync-an-application-by-hand)).
+       A hard refresh (`argocd.argoproj.io/refresh=hard`) is not enough: it
+       re-compares but does not retry a sync whose retries are exhausted.
 
     3. Storage: `kubectl --kubeconfig "$PROD_KC" get pvc -A`. Expect
        `Bound` on `nfs-prod` for Prometheus (20Gi) and Grafana (5Gi), none

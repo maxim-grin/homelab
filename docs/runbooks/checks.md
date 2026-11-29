@@ -193,7 +193,17 @@ kubectl --kubeconfig "$PROD_KC" -n argocd patch application "$APP" \
 ```
 
 Expect: the Application moves to `Synced` and `Healthy` shortly after. An
-empty `sync` uses the Application's own sources and `syncPolicy`.
+empty `sync` uses the Application's own sources but none of its
+`syncPolicy.syncOptions`, such as `ServerSideApply`: the apply is client-side.
+
+**Never use this on `prod-directive-copilot`:** a client-side apply writes its
+Secret values, `DATABASE_URL` among them, into the
+`last-applied-configuration` annotation. The same holds for any app with
+Secrets and `serverSideApply: true`. Use the CLI, which keeps the options:
+
+```bash
+argocd app sync prod-directive-copilot --grpc-web
+```
 
 If not: the `ComparisonError` check above. Prod's `prod-kube-prometheus-stack`
 needs the `monitoring` namespace that `prod-monitoring-secrets` owns, so
@@ -619,7 +629,8 @@ the page.
 
 ```bash
 kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get job migrate
-kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs job/migrate
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l job-name=migrate \
+  --prefix --tail=-1
 kubectl --kubeconfig "$PROD_KC" -n directive-copilot rollout status deploy/app
 kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy app \
   -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
@@ -629,10 +640,10 @@ kubectl --kubeconfig "$PROD_KC" -n directive-copilot get certificate aerc-tls
 curl -sS -w ' %{http_code}\n' https://aerc.mgryn.cc/readyz
 ```
 
-Expect: the Job `Complete`; a log ending `migration finished: upgraded` (also
-when nothing was pending; `ahead` only after a rollback);
-`successfully rolled out`; the tag and digest the prod overlay pins; a
-`vector` version; `READY True`; `{"status":"ready"} 200`. From the home
+Expect: the Job `Complete`; one pod's log (retried pods are listed too) ending
+`migration finished: upgraded` (also when nothing was pending; `ahead` only
+after a rollback); `successfully rolled out`; the tag and digest the prod
+overlay pins; a `vector` version; `READY True`; `{"status":"ready"} 200`. From the home
 network, `https://aerc.mgryn.cc` then loads with a valid certificate and reads
 ready.
 
@@ -711,19 +722,38 @@ kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get job migrate
 kubectl --kubeconfig "$PROD_KC" -n directive-copilot get pods
 kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l job-name=migrate \
   --prefix --tail=-1
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot describe pod \
+  -l job-name=migrate
 kubectl --kubeconfig "$PROD_KC" -n directive-copilot get events \
   --sort-by=.lastTimestamp
 ```
 
-Expect on success: the Job `Complete` and a log ending
+Expect on success: the Job `Complete` and one pod's log ending
 `migration finished: upgraded` or `ahead`.
 
 If not, by what you see:
 
+- `ComparisonError` on the Application: usually a sealed Vault. Nothing syncs,
+  a rollback included, until it is unsealed
+  ([Spot ComparisonError](#spot-comparisonerror-the-sealed-vault-tell),
+  [Is Vault up and unsealed](#is-vault-up-and-unsealed));
 - no Job, or the previous release's Job, and `postgres-0` not ready: the sync
-  is waiting for Postgres. Fix that first;
+  is waiting for Postgres. Fix that first. After a bad `pgvector/pgvector`
+  bump: merge its revert, run the terminate and sync commands below, then,
+  from a second shell, delete the pod with
+  `kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod postgres-0`.
+  A StatefulSet does not replace a never-ready pod on a revert (Kubernetes'
+  "forced rollback"); the volume stays;
+- `Pending` pod: no node can take it; the `describe` output says why;
 - `ImagePullBackOff`: the tag or digest was never published, or the package is
   private;
+- `CreateContainerConfigError`: the Secret `directive-copilot-db` or its
+  `DATABASE_URL` key is missing; `describe` names it;
+- `DeadlineExceeded` in the events: the Job's 600 s ran out. It deleted its
+  running pod, log included; only pods that had already failed remain;
+- `failed to resolve host`, `Connection refused` or
+  `connection timeout expired`: the database is unreachable. Not a fault in the
+  migration: check `postgres-0` and the `postgres` Service;
 - `password authentication failed`: the password in Vault is not the one the
   database was created with;
 - `lock timeout`: another session holds a lock; a retry succeeds once that
@@ -734,15 +764,19 @@ If not, by what you see:
   [release a new version](#release-a-directive-copilot-version), or
   [roll back](#roll-back-directive-copilot).
 
-After fixing the cause, once the retries are used up (`Sync failed`), sync
-again:
+After fixing the cause, sync again. If an operation is still running or
+retrying (`Phase: Running` in the first command), terminate it first, **after
+reading the logs**: termination deletes a running `migrate` Job and its pods.
 
 ```bash
+argocd app get prod-directive-copilot --show-operation --grpc-web
+# only if an operation is running:
+argocd app terminate-op prod-directive-copilot --grpc-web
 argocd app sync prod-directive-copilot --grpc-web
 ```
 
-If a sync is still running or retrying, stop it first with
-`argocd app terminate-op prod-directive-copilot --grpc-web`. An expired
+`another operation is already in progress` means termination has not finished,
+or an automated sync has started: wait and run the sync again. An expired
 session: [Log in to the ArgoCD CLI](access.md#log-in-to-the-argocd-cli).
 
 ### Release a directive-copilot version
@@ -792,19 +826,39 @@ with it
    file shows it), open a pull request and merge it. Close any Renovate pull
    request that would bring the bad version back. The first release has no
    earlier image: revert the pull request that added the web app instead, and
-   skip step 3.
-2. If the bad release's sync is still running or retrying, the revert waits
-   behind it. On the operator's workstation:
+   skip step 4.
+2. On the operator's workstation, look for a running operation and **save the
+   migration log first**: termination deletes a running `migrate` Job and its
+   pods, and the next sync replaces the Job.
+
+   ```bash
+   argocd app get prod-directive-copilot --show-operation --grpc-web
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1
+   ```
+
+   Only if it shows `Phase: Running` (the bad release still syncing or
+   retrying, which holds the revert back):
 
    ```bash
    argocd app terminate-op prod-directive-copilot --grpc-web
+   ```
+
+3. **Always sync by hand.** If the bad release never got past its migration,
+   the revert makes git equal what is live (a hook does not count in sync
+   status), so auto-sync starts nothing and the old failed Job stays.
+
+   ```bash
    argocd app sync prod-directive-copilot --grpc-web
    ```
 
-3. Check the result:
+   `another operation is already in progress` means termination has not
+   finished, or an automated sync has started: wait and run it again.
+4. Check the result:
 
    ```bash
-   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs job/migrate
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1
    kubectl --kubeconfig "$PROD_KC" -n directive-copilot rollout status deploy/app
    curl -sS -w ' %{http_code}\n' https://aerc.mgryn.cc/readyz
    ```
@@ -814,8 +868,6 @@ database, `upgraded` if it had not; `successfully rolled out`;
 `{"status":"ready"} 200`.
 
 If not: [Read a failed directive-copilot migration](#read-a-failed-directive-copilot-migration).
-`terminate-op` reporting that no operation is in progress is harmless: run the
-sync.
 
 ### Prove AVP end to end
 

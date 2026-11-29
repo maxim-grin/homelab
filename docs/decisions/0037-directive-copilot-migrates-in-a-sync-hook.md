@@ -18,8 +18,13 @@ The Job is replaced only before the next run, so the last log stays readable.
 | ---- | ------------------------------------------------------------------ |
 | -3   | Namespace                                                          |
 | -2   | Secrets, Postgres Service and StatefulSet                          |
-| 0    | `migrate` Job; the generated ConfigMaps keep this default          |
-| 1    | app Deployment, Service and Ingress; LiteLLM, Ollama and the backup |
+| 0    | `migrate` Job                                                      |
+| 1    | app Deployment, Service and Ingress; LiteLLM, Ollama, the backup and the generated ConfigMaps |
+
+The ConfigMaps share their consumers' wave because ArgoCD prunes an old one
+in its own wave: any earlier, and a failed migration would leave running
+workloads pointing at a deleted ConfigMap. This holds while a sync prunes from
+one wave only, as ArgoCD reverses the order of several.
 
 **A database ahead of the image is not a failure.** The command warns,
 changes nothing and exits 0, so reverting the image is the rollback.
@@ -41,15 +46,18 @@ Rejected:
 - An unhealthy Postgres or a failed migration stops the sync before wave 1.
   The running app stays, but LiteLLM, Ollama and backup changes in the same
   sync wait too.
-- ArgoCD holds a sync open while its resources are still progressing, and
-  retries a failed one. A later merge, a rollback included, waits until the
-  operation ends or is terminated
+- ArgoCD waits for health only before the last wave. Wave 1 is last and has no
+  hook, so a crash-looping app gives a `Succeeded` sync and a `Degraded` app.
+- A sync still waiting on Postgres or the Job, or retrying a failure, keeps its
+  revision: a later merge, a rollback included, waits until it ends or is
+  terminated
   ([Roll back directive-copilot](../runbooks/checks.md#roll-back-directive-copilot)).
 - A wrongly old image deploys too; only the command's warning shows it.
 - Rolling back more than one release is outside the add-first rule.
-- The command limits itself (10 s lock timeout, 240 s overall) and, as PID 1,
-  ignores SIGTERM. `PGOPTIONS` or URL options in a manifest would disable
-  those safeguards.
+- The command limits itself (a 10 s lock timeout and a connection check as
+  server settings, 240 s overall) and, as PID 1, ignores SIGTERM. A preset
+  `PGOPTIONS` or URL options replace the server settings, not the 240 s
+  deadline.
 - `DATABASE_URL` is built in the Secret manifest from `POSTGRES_PASSWORD`,
   unencoded, so the password must stay hex.
 
