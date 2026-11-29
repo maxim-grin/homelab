@@ -556,7 +556,8 @@ from `secret.yaml`.
     `jobs.mgryn.cc` is a DNS-only Cloudflare record
     holding the prod workers' IPs. If they changed in this rebuild, update
     that record in Cloudflare instead. Its certificate is prod's: it re-issues on its own once step 17 has
-    seeded `kv-prod/cert-manager/cloudflare`.
+    seeded `kv-prod/cert-manager/cloudflare`. `aerc.mgryn.cc`
+    (directive-copilot) is the same kind of record, with the same rule.
 
     `vault.mgryn.cc`, like `jobs.mgryn.cc`, is a DNS-only Cloudflare record pointing at `vault-02`
     (`$VAULT_IP`), not a node. Vault is not behind ingress-nginx, so

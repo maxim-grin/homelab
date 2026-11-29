@@ -1,0 +1,60 @@
+# Runs on every sync, after Postgres (wave -2) and before the app (wave 1); a
+# failure leaves the running app alone (ADR 0037).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook: Sync
+    # Replaced only before the next run, so the last log stays readable; a
+    # ttlSecondsAfterFinished would remove it.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  # For all attempts together; one attempt ends itself after 240 s.
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: migrate
+    spec:
+      restartPolicy: Never
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          # The same image as the app: the overlay's `images:` moves both.
+          image: ghcr.io/maxim-grin/directive-copilot
+          imagePullPolicy: IfNotPresent
+          args: ["python", "-m", "copilot.migrate"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # No PGOPTIONS and no URL options: either replaces the command's own
+          # lock timeout.
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: directive-copilot-db
+                  key: DATABASE_URL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

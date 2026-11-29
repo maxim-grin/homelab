@@ -2,6 +2,8 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: postgres-backup
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   schedule: "0 9 * * *"
   timeZone: UTC

@@ -14,6 +14,9 @@ resources:
   - ollama-pvc.yaml
   - litellm-deployment.yaml
   - litellm-service.yaml
+  - migrate-job.yaml
+  - app-deployment.yaml
+  - app-service.yaml
 
 # The names carry a content hash, so a changed script or alias list reaches
 # the pods.
