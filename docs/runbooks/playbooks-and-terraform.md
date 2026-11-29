@@ -354,7 +354,10 @@ terraform plan -var-file=dev.tfvars
 ### Turn on kubelet serving certificates
 
 When: once, to roll `serverTLSBootstrap` onto the running prod nodes
-([ADR 0036](../decisions/0036-metrics-server-verified-tls.md)). Run in order.
+([ADR 0036](../decisions/0036-metrics-server-verified-tls.md)); again only after
+a rollback, through
+[Turn kubelet serving certificates back on](#turn-kubelet-serving-certificates-back-on).
+Run in order.
 The approver goes first: the apply should restart the kubelet, which drops its
 self-signed serving certificate at once, so `logs`, `exec`, `port-forward` and
 Prometheus kubelet scrapes for that node should fail until its request is
@@ -375,7 +378,8 @@ all three nodes**, so run no other prod apply until step 5 passes.
    from [Verify the ApplicationSet](checks.md#verify-the-applicationset), and
    add no scratch entry: the `yq -i` line with `<branch>`, the first
    `argocd appset generate` command, then the `git checkout --` line, which
-   undoes the `yq` edit. The generator then reads the `config.yaml` files of
+   undoes the `yq` edit. Run that last line even if `argocd appset generate`
+   fails. The generator reads the `config.yaml` files of
    `<branch>` on GitHub, not `main` or your local copies.
 
    Expect no error and one `prod-<dir>` Application for each `config.yaml`
@@ -457,9 +461,13 @@ kubectl --kubeconfig "$PROD_KC" get --raw /api/v1/nodes/talos-prod-<key>/proxy/h
    - No request appears: look at the kubelet's service
      ([Fetch the talosconfig](access.md#fetch-the-talosconfig); `<node-ip>` is
      the node's `ip` in `prod.tfvars`):
-     `talosctl --talosconfig "$TC_TMP" -n <node-ip> services`.
+     `talosctl --talosconfig "$TC_TMP" -n <node-ip> services`. After a
+     rollback this can be normal:
+     [Turn kubelet serving certificates back on](#turn-kubelet-serving-certificates-back-on).
    - Node not back: the same command, and `qm terminal <vmid>` on `pve` shows
      its console.
+   - Control plane not back, so `kubectl` cannot reach the API:
+     [Roll back with the control plane down](#roll-back-with-the-control-plane-down).
    - Not fixable:
      [Roll back kubelet serving certificates](#roll-back-kubelet-serving-certificates).
 5. After all three:
@@ -496,7 +504,9 @@ When: [Turn on kubelet serving certificates](#turn-on-kubelet-serving-certificat
 cannot be finished, or has to be undone. metrics-server goes first, resources
 included: it cannot verify self-signed kubelet certificates, and an unavailable
 aggregated API keeps alerting and can hold namespace deletions in
-`Terminating`. The app owns no Namespace or PVC.
+`Terminating`. The app owns no Namespace or PVC. Steps 1 to 3 need the
+Kubernetes API; if `kubectl` cannot reach it, start at
+[Roll back with the control plane down](#roll-back-with-the-control-plane-down).
 
 1. Merge a PR that leaves `[]` in `argocd/apps/metrics-server/config.yaml` and
    changes nothing else. Wait for ArgoCD's next poll (about 3 minutes), then:
@@ -519,15 +529,49 @@ kubectl --kubeconfig "$PROD_KC" get apiservice v1beta1.metrics.k8s.io
    Expect `NotFound` for the APIService (repeat the second command if the
    cascade is still running), and `prod-metrics-server` still gone after the
    next poll. If it comes back, `[]` is not on `main`.
+
+   If the delete has not returned after a few minutes, or the Application stays
+   listed, it is stuck terminating (the exit below is untried here). Ctrl-C
+   stops only the waiting, not the deletion. Find out why; the `logs` call
+   fails if the controller's node has no serving certificate:
+
+```bash
+kubectl --kubeconfig "$PROD_KC" -n argocd get application prod-metrics-server -o jsonpath='{.metadata.deletionTimestamp}{"\n"}{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'
+kubectl --kubeconfig "$PROD_KC" -n argocd get pods
+kubectl --kubeconfig "$PROD_KC" -n argocd logs argocd-application-controller-0 --tail=500 | grep prod-metrics-server
+```
+
+   If `argocd-application-controller-0` is not `1/1`, or the output names a
+   cause you can fix, fix it: the deletion then finishes by itself. Otherwise
+   delete the app's resources yourself, then drop the finalizer. Only here, and
+   only after the resources are gone. A terminating object accepts no new
+   finalizer, so the set cannot put it back.
+
+```bash
+git checkout main && git pull &&
+cd "$(git rev-parse --show-toplevel)" &&
+MS_YAML="$(mktemp)" &&
+kustomize build --enable-helm argocd/apps/metrics-server/prod >"$MS_YAML" &&
+kubectl --kubeconfig "$PROD_KC" delete --ignore-not-found --timeout=2m -f "$MS_YAML" &&
+kubectl --kubeconfig "$PROD_KC" -n argocd patch application prod-metrics-server \
+  --type merge -p '{"metadata":{"finalizers":null}}'
+rm -f "$MS_YAML"
+```
+
+   Then run the second command of this step's first block, with the same Expect.
+   `NotFound` from the `patch` means the Application is already gone. If the
+   resource delete fails or times out, STOP: the finalizer stays, and the error
+   names the resource to look at.
 3. Only now revert the patch in `talos.tf` through a PR. Then run step 3 of
    [Turn on kubelet serving certificates](#turn-on-kubelet-serving-certificates)
    for each node that was applied, workers first. After each, repeat the `Ready`,
    boot ID and `healthz` checks of its step 4 until `Ready` and `healthz` hold,
    and stop if they do not. A changed boot ID is acceptable once they hold (note
    it); the request check does not apply.
-4. After the last node:
+4. After the last node, or after the revert merges if no node was applied:
 
 ```bash
+git checkout main && git pull &&
 cd "$(git rev-parse --show-toplevel)/terraform/environments/prod" &&
 terraform plan -var-file=prod.tfvars
 ```
@@ -535,7 +579,129 @@ terraform plan -var-file=prod.tfvars
 Expect: `No changes.`
 
 If not: a change left in the plan means a node was missed: run step 3 for it.
-For a node that is not back, `qm terminal <vmid>` on `pve` shows its console.
+For a node that is not back, `qm terminal <vmid>` on `pve` shows its console;
+for the control plane,
+[Roll back with the control plane down](#roll-back-with-the-control-plane-down).
+To try again later:
+[Turn kubelet serving certificates back on](#turn-kubelet-serving-certificates-back-on).
+
+### Roll back with the control plane down
+
+When: the control plane node does not come back during
+[Turn on kubelet serving certificates](#turn-on-kubelet-serving-certificates) or
+its rollback, so `kubectl` fails. The usual steps need the Kubernetes API, and
+the `kubectl ... &&` chain in the rollout's step 3 stops before the plan. **None
+of this has been tried on a live node**; the provider and Talos behaviour here
+is read from source. Apply no other node, and run no untargeted prod apply:
+once the revert merges, it pushes to every node that differs. `cp1` is the
+control plane's key in `prod.tfvars`; `<vmid>` and `<node-ip>` are its `vmid`
+and `ip` there.
+
+1. On `pve`:
+
+```bash
+qm status <vmid>
+qm terminal <vmid>
+```
+
+   If `stopped`, run `qm start <vmid>` first. Ctrl-O leaves the console. If the
+   node comes back and `kubectl get nodes` answers, use
+   [Roll back kubelet serving certificates](#roll-back-kubelet-serving-certificates)
+   instead.
+2. On the workstation, check that the Talos API answers.
+   [Fetch the talosconfig](access.md#fetch-the-talosconfig) (it comes from local
+   state; its `health` line may stall or fail now), then:
+
+```bash
+talosctl --talosconfig "$TC_TMP" -e <node-ip> -n <node-ip> services
+talosctl --talosconfig "$TC_TMP" -e <node-ip> -n <node-ip> logs kubelet --tail 50
+```
+
+   Expect a reply. `apid` serves it, with no need for the Kubernetes API. If
+   there is none, power-cycle on `pve` with
+   `qm stop <vmid> && qm start <vmid>` (a hard power-off of the only etcd
+   member), wait a few minutes and repeat. Still none: STOP, Terraform cannot
+   reach the node either. Do not destroy or `-replace` the VM to get unstuck:
+   its disk holds etcd, and this repo has no etcd backup. What is left is
+   rebuilding prod ([rebuild.md](../rebuild.md), steps 16 to 18).
+3. Merge the PR that reverts the patch in `talos.tf`, if it is not merged yet;
+   that PR leaves `argocd/apps/metrics-server/config.yaml` alone. Then:
+
+```bash
+git checkout main && git pull &&
+cd "$(git rev-parse --show-toplevel)/terraform/environments/prod" &&
+terraform plan -var-file=prod.tfvars -target='talos_machine_configuration_apply.node["cp1"]'
+```
+
+   Expect `0 to add, 1 to change, 0 to destroy` and no VM resource. The plan
+   refreshes the VMs through Proxmox and does not contact Talos. Then apply,
+   answering `yes` only if it shows the same:
+
+```bash
+terraform apply -var-file=prod.tfvars -target='talos_machine_configuration_apply.node["cp1"]'
+```
+
+   The apply goes to the node's Talos API and retries for up to 10 minutes
+   before it errors.
+
+   `No changes.` instead means state already holds the reverted config (the
+   patched apply ended in an error and was not recorded, or the revert was
+   applied), though the node may differ. To send the reverted config anyway:
+
+```bash
+terraform apply -var-file=prod.tfvars -target='talos_machine_configuration_apply.node["cp1"]' \
+  -replace='talos_machine_configuration_apply.node["cp1"]'
+```
+
+   Answer `yes` only to `1 to add, 0 to change, 1 to destroy` where the one
+   resource is `talos_machine_configuration_apply.node["cp1"]`. Destroying that
+   resource does nothing to the node, since `talos.tf` sets no `on_destroy`. A VM
+   resource in the plan is a stop.
+4. Wait a few minutes, then:
+
+```bash
+kubectl --kubeconfig "$PROD_KC" get nodes
+kubectl --kubeconfig "$PROD_KC" get --raw /api/v1/nodes/talos-prod-cp1/proxy/healthz; echo
+```
+
+Expect: three nodes `Ready` and `ok`. Then run
+[Roll back kubelet serving certificates](#roll-back-kubelet-serving-certificates)
+from the first step not yet done. At its step 3 the revert is already merged:
+apply only the workers that still have the patch; `cp1` is done.
+
+If not: repeat step 2 to see what the node is waiting for.
+
+### Turn kubelet serving certificates back on
+
+When: after
+[Roll back kubelet serving certificates](#roll-back-kubelet-serving-certificates)
+has finished (its final plan shows `No changes.`), to try again. Untried.
+
+1. On a new branch, restore both things the rollback removed, in one PR: the
+   list entry in `argocd/apps/metrics-server/config.yaml` in place of `[]`, and
+   the `KubeletConfig` patch in `talos.tf`. This shows the commits that removed
+   them, newest first, to `git revert` or to copy from:
+
+```bash
+git checkout main && git pull &&
+cd "$(git rev-parse --show-toplevel)" &&
+git log -p -- argocd/apps/metrics-server/config.yaml terraform/environments/prod/talos.tf
+```
+
+2. Run [Turn on kubelet serving certificates](#turn-on-kubelet-serving-certificates)
+   from step 1 on that PR, despite its "once". Its note about reading the entry
+   from the PR does not apply: the entry is on `main`.
+
+Expect: as in that entry, except its step 4's request check. A node signed
+before may file no new request: from source, a kubelet restart removes only the
+self-signed `kubelet.crt` and `kubelet.key`, and the kubelet reuses a signed
+certificate that still matches the node until rotation is due. A listed request
+may be an old one: read its age. Pass such a node on `Ready`, the boot ID and
+`ok`, provided the metrics-server log
+([Check metrics-server](checks.md#check-metrics-server)) shows no `x509` error
+for it.
+
+If not: that entry's "If not".
 
 ## Playbooks
 

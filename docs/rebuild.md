@@ -695,7 +695,9 @@ from `secret.yaml`.
     Until then `kubectl logs` and `exec` should fail and `talosctl health`
     may stall (expected from source, not proven). If you need them first,
     for instance to debug ArgoCD,
-    [approve by hand](runbooks/checks.md#approve-a-kubelet-serving-certificate-by-hand).
+    [approve by hand](runbooks/checks.md#approve-a-kubelet-serving-certificate-by-hand)
+    (that entry uses `$PROD_KC`; at this step set
+    `PROD_KC=~/.kube/talos-prod`).
 
     If the apply fails on the config step with `UnattendedInstallConfig
     config is incompatible with v1alpha1 config (.machine.install)`, a
@@ -712,9 +714,10 @@ from `secret.yaml`.
     `talosctl`: `terraform output -raw talosconfig > ~/.talos/config`.
 
     **Resizing a node.** An untargeted apply also pushes any unapplied
-    machine config change to all three nodes; on a cluster that has not had
-    [Turn on kubelet serving certificates](runbooks/playbooks-and-terraform.md#turn-on-kubelet-serving-certificates),
-    do that first. Edit `memory` in `talos_nodes` and apply. The VM
+    machine config change to all three nodes; on a running cluster whose nodes
+    lack `serverTLSBootstrap`, do
+    [Turn on kubelet serving certificates](runbooks/playbooks-and-terraform.md#turn-on-kubelet-serving-certificates)
+    first. Edit `memory` in `talos_nodes` and apply. The VM
     keeps running with the old size until restarted, because the module sets
     `automatic_reboot = false`. One node at a time: `kubectl drain`, then
     `qm reboot <vmid>` on `pve` (a guest-level `talosctl reboot` does not pick

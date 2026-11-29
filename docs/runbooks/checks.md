@@ -1127,7 +1127,8 @@ three items from the raw call; three nodes in `top`; no repeating scrape errors
 in the log.
 
 If not: list the requests with `kubectl --kubeconfig "$PROD_KC" get csr`.
-`Pending` ones for `kubernetes.io/kubelet-serving` mean the approver is down:
+`Pending` ones for `kubernetes.io/kubelet-serving` mean the approver is not
+approving:
 check `kubectl --kubeconfig "$PROD_KC" -n kubelet-serving-cert-approver get pods`.
 For a new or newly patched node, until approval it has no serving certificate:
 the metrics-server log shows `remote error: tls: internal error` for it, and the
@@ -1137,6 +1138,40 @@ the metrics-server log shows `remote error: tls: internal error` for it, and the
 certificate (patch not applied there, or the signed one not in use yet), and
 `logs` works: run
 [Turn on kubelet serving certificates](playbooks-and-terraform.md#turn-on-kubelet-serving-certificates).
+
+Approver pod `Running` but the request stays `Pending`: read why. Events work
+even when `logs` cannot (the approver's own node may be the one waiting).
+
+```bash
+kubectl --kubeconfig "$PROD_KC" -n default get events --field-selector involvedObject.kind=CertificateSigningRequest
+kubectl --kubeconfig "$PROD_KC" -n kubelet-serving-cert-approver logs deploy/kubelet-serving-cert-approver --tail=50
+```
+
+An `ApproveFailed` event, or an error in the log, names the reason. The approver
+leaves a request it refuses `Pending`. Fix the cause; approve by hand only if
+every condition in that entry holds.
+
+APIService `False` with no `Pending` request: the fault is between the API server
+and metrics-server.
+
+```bash
+kubectl --kubeconfig "$PROD_KC" describe apiservice v1beta1.metrics.k8s.io
+kubectl --kubeconfig "$PROD_KC" -n kube-system get certificate metrics-server
+kubectl --kubeconfig "$PROD_KC" -n kube-system get pods -l app.kubernetes.io/name=metrics-server
+```
+
+Expect the Certificate `READY` `True` and one pod `1/1`. The `Available`
+condition in `describe` says what fails:
+
+- `MissingEndpoints` or `EndpointsNotFound`: no ready pod. With the Certificate
+  not `True`, the pod waits for its Secret: run
+  `kubectl --kubeconfig "$PROD_KC" -n kube-system describe certificate metrics-server`.
+  Otherwise `describe` the pod and read the metrics-server log above.
+- `FailedDiscoveryCheck` with `x509`: the API server does not trust the serving
+  certificate. cert-manager's cainjector writes the APIService's CA bundle from
+  that Certificate: check `kubectl --kubeconfig "$PROD_KC" -n cert-manager get pods`.
+- Anything else: the message names it; `ServiceNotFound` means the app's
+  resources are not applied.
 
 ### Approve a kubelet serving certificate by hand
 
