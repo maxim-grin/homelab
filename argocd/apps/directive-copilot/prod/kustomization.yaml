@@ -17,10 +17,8 @@ images:
     newTag: "0.40.18@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec"
   - name: ghcr.io/berriai/litellm
     newTag: "v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46"
-  # The digest is appended to newTag once the release has published it.
-  # Merging before the image exists breaks the sync.
   - name: ghcr.io/maxim-grin/directive-copilot
-    newTag: "0.1.0"
+    newTag: "0.1.0@sha256:ce243f7a8cf62c10ebecb4c24ba4a4c034d56a3484210123856e34d5431489de"
 
 patches:
   - target:
