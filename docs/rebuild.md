@@ -556,7 +556,8 @@ from `secret.yaml`.
     `jobs.mgryn.cc` is a DNS-only Cloudflare record
     holding the prod workers' IPs. If they changed in this rebuild, update
     that record in Cloudflare instead. Its certificate is prod's: it re-issues on its own once step 17 has
-    seeded `kv-prod/cert-manager/cloudflare`.
+    seeded `kv-prod/cert-manager/cloudflare`. `aerc.mgryn.cc`
+    (directive-copilot) is the same kind of record, with the same rule.
 
     `vault.mgryn.cc`, like `jobs.mgryn.cc`, is a DNS-only Cloudflare record pointing at `vault-02`
     (`$VAULT_IP`), not a node. Vault is not behind ingress-nginx, so
@@ -902,8 +903,11 @@ from `secret.yaml`.
        `prod-cert-manager`, `prod-cert-manager-issuers`,
        `prod-ingress-nginx`, `prod-monitoring-secrets`,
        `prod-kube-prometheus-stack`, `prod-jobboard`,
-       `prod-kubelet-serving-cert-approver`, `prod-metrics-server`), all `Synced` and `Healthy` after
-       about 3 minutes plus chart pulls. One ApplicationSet generates
+       `prod-kubelet-serving-cert-approver`, `prod-metrics-server`,
+       `prod-directive-copilot`), all `Synced` and `Healthy` after
+       about 3 minutes plus chart and image pulls. For directive-copilot run
+       [Check directive-copilot](runbooks/checks.md#check-directive-copilot),
+       reading its backup warning first. One ApplicationSet generates
        them ([ADR 0026](decisions/0026-uniform-apps.md)); the set's
        Applications carry no sync waves, since the set, not a parent
        sync, creates them. They all start at once and each retries
@@ -919,22 +923,25 @@ from `secret.yaml`.
        their own once it is unsealed. `monitoring` needs the namespace
        `monitoring-secrets` creates, so it can stay `Sync failed` with its
        finite retries used up (after the roughly 37 minutes). Unseal
-       (`vault status` on `vault-02`), then start a sync by hand with
-       kubectl alone:
+       (`vault status` on `vault-02`), then start a sync by hand with a
+       logged-in CLI
+       ([Log in to the ArgoCD CLI](runbooks/access.md#log-in-to-the-argocd-cli)),
+       or the Sync button in the UI:
 
        ```bash
-       kubectl --kubeconfig "$PROD_KC" -n argocd patch application <name> \
-         --type merge \
-         -p '{"operation":{"initiatedBy":{"username":"operator"},"sync":{}}}'
+       argocd app sync <name> --grpc-web
        ```
 
-       An empty `sync` uses each source's `targetRevision` and the
-       Application's own `syncPolicy` options, so it works for the
-       multi-source Applications too. A hard refresh
-       (`argocd.argoproj.io/refresh=hard`) is not enough: it re-compares
-       but does not retry a sync whose retries are exhausted. The Sync
-       button in the UI, or `argocd app sync <name>` with a logged-in CLI,
-       does the same.
+       Both keep the Application's `syncPolicy.syncOptions`
+       (`ServerSideApply`, `CreateNamespace`). A `kubectl` patch of the sync
+       operation keeps neither, so its apply is client-side, which writes a
+       Secret's values into its `last-applied-configuration` annotation. Use it
+       only for an Application that renders no Secret, such as `prod-alerts`,
+       and never for `prod-monitoring-secrets` and the others listed with the
+       command in
+       [Sync an Application by hand](runbooks/checks.md#sync-an-application-by-hand).
+       A hard refresh (`argocd.argoproj.io/refresh=hard`) is not enough: it
+       re-compares but does not retry a sync whose retries are exhausted.
 
     3. Storage: `kubectl --kubeconfig "$PROD_KC" get pvc -A`. Expect
        `Bound` on `nfs-prod` for Prometheus (20Gi) and Grafana (5Gi), none

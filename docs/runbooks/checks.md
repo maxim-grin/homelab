@@ -183,21 +183,41 @@ manual sync, below.
 ### Sync an Application by hand
 
 When: an Application is `Sync failed` with retries exhausted, typically
-after Vault was sealed. Unseal first. Needs kubectl alone, no `argocd` CLI.
+after Vault was sealed. Unseal first.
+
+With a logged-in CLI, which keeps the Application's sync options:
 
 ```bash
 APP=prod-kube-prometheus-stack
-kubectl --kubeconfig "$PROD_KC" -n argocd patch application "$APP" \
+argocd app sync "$APP" --grpc-web
+```
+
+Expect: the Application moves to `Synced` and `Healthy` shortly after.
+
+If not: the `ComparisonError` check above. An expired session:
+[Log in to the ArgoCD CLI](access.md#log-in-to-the-argocd-cli). Prod's
+`prod-kube-prometheus-stack` needs the `monitoring` namespace that
+`prod-monitoring-secrets` owns, so sync `prod-monitoring-secrets` first
+([rebuild.md](../rebuild.md), step 18.2).
+
+With kubectl alone, only for an Application that renders no Secret, such as
+`prod-alerts`. An empty `sync` carries none of the Application's
+`syncPolicy.syncOptions`, so the apply is client-side even under
+`serverSideApply: true`, and writes a Secret's values into its
+`last-applied-configuration` annotation. **Never patch** `prod-cert-manager-issuers`,
+`prod-directive-copilot`, `prod-jobboard`, `prod-monitoring-secrets` or
+`prod-pve-exporter`.
+
+```bash
+APP=prod-alerts
+kubectl --kubeconfig "${PROD_KC:?}" -n argocd patch application "$APP" \
   --type merge \
   -p '{"operation":{"initiatedBy":{"username":"operator"},"sync":{}}}'
 ```
 
-Expect: the Application moves to `Synced` and `Healthy` shortly after. An
-empty `sync` uses the Application's own sources and `syncPolicy`.
+Expect: the Application moves to `Synced` and `Healthy` shortly after.
 
-If not: the `ComparisonError` check above. Prod's `prod-kube-prometheus-stack`
-needs the `monitoring` namespace that `prod-monitoring-secrets` owns, so
-sync `prod-monitoring-secrets` first ([rebuild.md](../rebuild.md), step 18.2).
+If not: use the CLI.
 
 ### Check the CMP sidecar
 
@@ -570,6 +590,17 @@ change to it.
   shape in `ansible/secret.yaml.example`) are seeded
   ([Seed](playbooks-and-terraform.md#seed)) and Vault is unsealed.
 
+**Merge gate for the web app,** also:
+
+- `aerc.mgryn.cc` has its two DNS-only records ([Names](access.md#names));
+- the release is published, public and pinned by digest
+  ([Release a directive-copilot version](#release-a-directive-copilot-version),
+  steps 1 to 4).
+
+**Until the first sync after the web app's merge succeeds,** merge no change to
+`backup.sh`, `pull-model.sh` or `litellm-config.yaml`: a failed sync could
+still prune the ConfigMap that running workloads mount.
+
 On the first deploy the image pull is several GB: wait. A Deployment may read
 `Degraded` past 10 minutes and not-ready alerts may fire; then run this check.
 
@@ -596,7 +627,7 @@ kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs "job/$JOB"
 ```
 
 Expect: `Synced` and `Healthy`; every pod `Running` and ready (finished
-backup pods `Completed`); `False` for `DISKPRESSURE` on every node; the
+backup and `migrate` pods `Completed`); `False` for `DISKPRESSURE` on every node; the
 pgvector version that starts the `pgvector/pgvector` `newTag` in
 `argocd/apps/directive-copilot/prod/kustomization.yaml`; `condition met`; and
 a log line `backup: wrote copilot-<UTC timestamp>.dump` (the script has
@@ -606,6 +637,37 @@ remove the Job:
 ```bash
 kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot delete job "${JOB:?}"
 ```
+
+Then the web app: the migration, the rollout, the schema, the certificate and
+the page.
+
+```bash
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get job migrate
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l job-name=migrate \
+  --prefix --tail=-1
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot rollout status deploy/app
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy app \
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot exec postgres-0 -- \
+  psql -U copilot -d copilot -tAc "select extversion from pg_extension where extname='vector'"
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot get certificate aerc-tls
+curl -sS -w ' %{http_code}\n' https://aerc.mgryn.cc/readyz
+```
+
+Expect: the Job `Complete`; one pod's log (retried pods are listed too) ending
+`migration finished: upgraded` (also when nothing was pending; `ahead` only
+after a rollback); `successfully rolled out`; the tag and digest the prod
+overlay pins; a `vector` version; `READY True`; `{"status":"ready"} 200`. From the home
+network, `https://aerc.mgryn.cc` then loads with a valid certificate and reads
+ready.
+
+If not: a missing or failed Job is
+[Read a failed directive-copilot migration](#read-a-failed-directive-copilot-migration).
+`503` with `{"status":"unavailable"}` means the app cannot reach the database,
+and `kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs deploy/app`
+says why. A certificate that is not ready: [Certificates](#certificates). A
+name that does not resolve or connect: [Names](access.md#names), then
+[Ingress](#ingress).
 
 Then the four gateway aliases, through a port-forward. The key is
 `LITELLM_MASTER_KEY` under `directive-copilot/llm` in `secret.yaml`; it is
@@ -657,6 +719,232 @@ A re-seeded master key or OpenRouter key reaches the pod only after a sync
 (`argocd app get prod-directive-copilot --hard-refresh --grpc-web`, as git did
 not change) and then `kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot
 rollout restart deploy/litellm`.
+
+### Read a failed directive-copilot migration
+
+When: `prod-directive-copilot` shows a failed or never-ending sync, or a new
+version does not appear. The `migrate` Job runs before the app
+([ADR 0037](../decisions/0037-directive-copilot-migrates-in-a-sync-hook.md)),
+so a failure leaves the running pod serving. ArgoCD retries a failed sync up
+to 10 times, replacing the Job and its pods each time: read the log promptly.
+
+On the operator's workstation:
+
+```bash
+argocd app get prod-directive-copilot --grpc-web
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get job migrate
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot get pods
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l job-name=migrate \
+  --prefix --tail=-1
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot describe pod \
+  -l job-name=migrate
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot get events \
+  --sort-by=.lastTimestamp
+```
+
+Expect on success: the Job `Complete` and one pod's log ending
+`migration finished: upgraded` or `ahead`.
+
+If not, by what you see:
+
+- `ComparisonError` on the Application: usually a sealed Vault. Nothing syncs,
+  a rollback included, until it is unsealed
+  ([Spot ComparisonError](#spot-comparisonerror-the-sealed-vault-tell),
+  [Is Vault up and unsealed](#is-vault-up-and-unsealed));
+- no Job, or the previous release's Job, and `postgres-0` not ready: the sync
+  is waiting for Postgres. Fix that first. After a bad `pgvector/pgvector`
+  bump: merge its revert, run the terminate and sync commands below, then,
+  from a second shell, delete the pod with
+  `kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot delete pod postgres-0`.
+  A StatefulSet does not replace a never-ready pod on a revert (Kubernetes'
+  "forced rollback"); the volume stays;
+- `Pending` pod: no node can take it; the `describe` output says why;
+- `ImagePullBackOff`: the tag or digest was never published, or the package is
+  private;
+- `CreateContainerConfigError`: the Secret `directive-copilot-db` or its
+  `DATABASE_URL` key is missing; `describe` names it;
+- `DeadlineExceeded` in the events: the Job's 600 s ran out. It deleted its
+  running pod, log included; only pods that had already failed remain;
+- `failed to resolve host`, `Connection refused` or
+  `connection timeout expired`: the database is unreachable. Not a fault in the
+  migration: check `postgres-0` and the `postgres` Service;
+- `password authentication failed`: the password in Vault is not the one the
+  database was created with;
+- `lock timeout`: another session holds a lock; a retry succeeds once that
+  session ends;
+- `Timeout (0:04:00)!` and a stack dump: the command hit its own 240 s limit;
+  the dump shows where it was stuck;
+- any other `migration failed:`: fix the migration in the app repository and
+  [release a new version](#release-a-directive-copilot-version), or
+  [roll back](#roll-back-directive-copilot).
+
+After fixing the cause, sync again. If an operation is still running or
+retrying (`Phase: Running` in the first command), terminate it first, **after
+reading the logs**: termination deletes a running `migrate` Job and its pods.
+
+```bash
+argocd app get prod-directive-copilot --show-operation --grpc-web
+# only if an operation is running:
+argocd app terminate-op prod-directive-copilot --grpc-web
+argocd app sync prod-directive-copilot --grpc-web
+```
+
+`another operation is already in progress` means termination has not finished,
+or an automated sync has started: wait and run the sync again. An expired
+session: [Log in to the ArgoCD CLI](access.md#log-in-to-the-argocd-cli).
+
+### Release a directive-copilot version
+
+When: a new version of the app should run in prod. Its migrations must work
+with the running release's code: add first, remove a release later
+([ADR 0037](../decisions/0037-directive-copilot-migrates-in-a-sync-hook.md)).
+
+1. In the app repository, set `version` in `pyproject.toml`, run `uv lock`, and
+   merge both through a pull request. The first release, `0.1.0`, needs no
+   bump.
+2. Tag that merge commit and push the tag. `<version>` is that version and
+   `<commit>` the merge commit:
+
+   ```bash
+   git tag v<version> <commit>
+   git push origin v<version>
+   ```
+
+3. When the tag's `image` job has passed, pull without credentials, which also
+   proves the package is public:
+
+   ```bash
+   DOCKER_CONFIG="$(mktemp -d)" docker pull --platform linux/amd64 \
+     ghcr.io/maxim-grin/directive-copilot:<version>
+   ```
+
+   Expect: a `Digest: sha256:...` line. If not: `unauthorized` or `denied`
+   means the package is still private (change its visibility in the package
+   settings); `not found` or `manifest unknown` means the `image` job did not
+   publish.
+4. On a branch here, set that image's `newTag` in
+   `argocd/apps/directive-copilot/prod/kustomization.yaml` to
+   `"<version>@sha256:<digest>"` and open a pull request, or take Renovate's.
+   The merge is the deploy; the one line moves both the Job and the app.
+
+After the merge, run [Check directive-copilot](#check-directive-copilot).
+
+### Roll back directive-copilot
+
+When: a release misbehaves or its migration fails. Rollback is an image revert:
+the schema stays as it is, and only the previous release is promised to work
+with it
+([ADR 0037](../decisions/0037-directive-copilot-migrates-in-a-sync-hook.md)).
+
+1. On the operator's workstation, **save the migration log before merging
+   anything**: auto-sync may replace the Job as soon as the revert is on
+   `main`.
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1 |
+     tee "$HOME/directive-copilot-migrate-$(date +%Y%m%dT%H%M%S).log"
+   ```
+
+2. Close any Renovate pull request that would bring the bad version back. On a
+   branch, put the previous value back in that image's `newTag` in
+   `argocd/apps/directive-copilot/prod/kustomization.yaml` (`git log -p` on the
+   file shows it), open a pull request and merge it.
+
+   The first release has no earlier image: restore the manifests from before the
+   web app instead. Do not revert its whole pull request, which also deletes
+   ADR 0037 and this runbook. In this repository, `<merge-commit>` is that pull
+   request's merge commit, from the first `git log`:
+
+   ```bash
+   git checkout main && git pull
+   git log --first-parent --oneline -5 -- argocd/apps/directive-copilot
+   MERGE=<merge-commit>
+   git log --oneline "${MERGE:?}..HEAD" -- argocd/apps/directive-copilot
+   ```
+
+   Expect: the second `git log` prints nothing. If not, stop: the restore would
+   undo those later changes too. Otherwise:
+
+   ```bash
+   git checkout -b revert-directive-copilot-web-app
+   git restore --source="${MERGE:?}^1" --staged --worktree -- \
+     argocd/apps/directive-copilot
+   git status --short
+   git commit -m 'fix: revert directive-copilot web app manifests'
+   git push -u origin revert-directive-copilot-web-app
+   gh pr create --base main --head revert-directive-copilot-web-app \
+     --title 'fix: revert directive-copilot web app manifests' \
+     --body 'Roll back the first web app release, manifests only.'
+   ```
+
+   Expect: `git status` lists changes under `argocd/apps/directive-copilot`
+   only, the `app` and `migrate` manifests among them as deleted. Merge the pull
+   request.
+
+3. After the merge, look for a running operation:
+
+   ```bash
+   argocd app get prod-directive-copilot --show-operation --grpc-web
+   ```
+
+   Only if it shows `Phase: Running` **and** its `Sync Revision` is not the
+   revert's merge commit (the bad release still syncing or retrying, which holds
+   the revert back), terminate it; termination deletes a running `migrate` Job
+   and its pods. A running sync of the revert itself: wait for it. (The
+   `Sync Revision` field is from ArgoCD knowledge, not tried.)
+
+   ```bash
+   argocd app terminate-op prod-directive-copilot --grpc-web
+   ```
+
+4. **Always sync by hand.** If the bad release never got past its migration,
+   the revert makes git equal what is live (a hook does not count in sync
+   status), so auto-sync starts nothing and the old failed Job stays.
+
+   ```bash
+   argocd app sync prod-directive-copilot --grpc-web
+   ```
+
+   For the first release run this instead: without `--prune` a manual sync
+   leaves the `app` Deployment, Service and Ingress running (ArgoCD knowledge,
+   not tried).
+
+   ```bash
+   argocd app sync prod-directive-copilot --prune --grpc-web
+   ```
+
+   `another operation is already in progress` means termination has not
+   finished, or an automated sync has started: wait and run it again.
+5. First release only: ArgoCD does not prune hooks, so after that sync delete
+   the `migrate` Job, which, if failed, would likely keep a job alert firing
+   (both from ArgoCD and monitoring chart knowledge, not tried). Then check, and
+   stop here:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot delete job migrate \
+     --ignore-not-found
+   argocd app get prod-directive-copilot --grpc-web |
+     grep -E 'Sync Status|Health Status'
+   kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy,ingress,job
+   ```
+
+   Expect: `Synced` and `Healthy`; no `app` Deployment or Ingress and no
+   `migrate` Job.
+6. A later release: check the result:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1
+   kubectl --kubeconfig "$PROD_KC" -n directive-copilot rollout status deploy/app
+   curl -sS -w ' %{http_code}\n' https://aerc.mgryn.cc/readyz
+   ```
+
+Expect: `migration finished: ahead` if the bad release had migrated the
+database, `upgraded` if it had not; `successfully rolled out`;
+`{"status":"ready"} 200`.
+
+If not: [Read a failed directive-copilot migration](#read-a-failed-directive-copilot-migration).
 
 ### Prove AVP end to end
 

@@ -80,6 +80,7 @@ own; nothing needs an `/etc/hosts` entry.
 | Name                | Resolves to                                              | Behind                          |
 | ------------------- | -------------------------------------------------------- | ------------------------------- |
 | `jobs.mgryn.cc`     | `$PROD_W1_IP` and `$PROD_W2_IP` (two grey-cloud A records) | prod ingress-nginx, cert-manager TLS |
+| `aerc.mgryn.cc`     | `$PROD_W1_IP` and `$PROD_W2_IP` (two grey-cloud A records) | prod ingress-nginx, cert-manager TLS |
 | `dev-jobs.mgryn.cc` | `$DEV_NODE_IP` (one grey-cloud A record)                   | dev ingress-nginx, dev cert-manager TLS (staging) |
 | `argocd.mgryn.cc`   | `$PROD_W1_IP` and `$PROD_W2_IP` (two grey-cloud A records) | prod ingress-nginx              |
 | `grafana.mgryn.cc`  | `$PROD_W1_IP` and `$PROD_W2_IP`                            | prod ingress-nginx              |
@@ -101,6 +102,7 @@ means `ansible/secret.yaml` (`ansible-vault view`); Vault paths are read with
 | Grafana (prod)    | `https://grafana.mgryn.cc`               | `kv-prod/monitoring/grafana`, fields `admin-user`, `admin-password` (only read when Grafana first creates its database) |
 | Prometheus, Alertmanager (prod) | no UI Ingress; through Grafana, or `kubectl port-forward` ([operations.md](../operations.md)). The one Ingress is write-only: `https://prometheus.mgryn.cc/api/v1/write`, for dev's sender | basic auth, `kv-prod/monitoring/remote-write` (`htpasswd`; the plain pair is `kv-dev/monitoring/remote-write`) |
 | jobboard          | `https://jobs.mgryn.cc` (staging: `https://dev-jobs.mgryn.cc`) | app login; no infrastructure credential |
+| directive-copilot | `https://aerc.mgryn.cc`                  | no login |
 | Vault             | `https://vault.mgryn.cc:8200`            | root token from `vault operator init`, kept in the password manager; trust `~/.homelab-ca/ca.crt` |
 | Pi-hole           | `https://pihole.hl.mgryn.cc` (opens `/admin/`) | `pihole_admin_password` in `secret.yaml` |
 | Proxmox           | `https://proxmox.hl.mgryn.cc`            | the `<user>@pam` admin user from `scripts/pve-bootstrap.sh`; its password is yours |

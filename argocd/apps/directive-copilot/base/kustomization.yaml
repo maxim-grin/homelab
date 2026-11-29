@@ -14,6 +14,15 @@ resources:
   - ollama-pvc.yaml
   - litellm-deployment.yaml
   - litellm-service.yaml
+  - migrate-job.yaml
+  - app-deployment.yaml
+  - app-service.yaml
+
+# Same wave as their consumers: at an earlier one, a sync that then failed on
+# the migration had already pruned the old ConfigMap running workloads mount.
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 
 # The names carry a content hash, so a changed script or alias list reaches
 # the pods.
