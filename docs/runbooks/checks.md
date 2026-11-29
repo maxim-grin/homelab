@@ -814,7 +814,8 @@ with the running release's code: add first, remove a release later
    proves the package is public:
 
    ```bash
-   DOCKER_CONFIG="$(mktemp -d)" docker pull ghcr.io/maxim-grin/directive-copilot:<version>
+   DOCKER_CONFIG="$(mktemp -d)" docker pull --platform linux/amd64 \
+     ghcr.io/maxim-grin/directive-copilot:<version>
    ```
 
    Expect: a `Digest: sha256:...` line. If not: `unauthorized` or `denied`
@@ -835,30 +836,69 @@ the schema stays as it is, and only the previous release is promised to work
 with it
 ([ADR 0037](../decisions/0037-directive-copilot-migrates-in-a-sync-hook.md)).
 
-1. On a branch, put the previous value back in that image's `newTag` in
+1. On the operator's workstation, **save the migration log before merging
+   anything**: auto-sync may replace the Job as soon as the revert is on
+   `main`.
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1 |
+     tee "$HOME/directive-copilot-migrate-$(date +%Y%m%dT%H%M%S).log"
+   ```
+
+2. Close any Renovate pull request that would bring the bad version back. On a
+   branch, put the previous value back in that image's `newTag` in
    `argocd/apps/directive-copilot/prod/kustomization.yaml` (`git log -p` on the
-   file shows it), open a pull request and merge it. Close any Renovate pull
-   request that would bring the bad version back. The first release has no
-   earlier image: revert the pull request that added the web app instead, and
-   skip step 4.
-2. On the operator's workstation, look for a running operation and **save the
-   migration log first**: termination deletes a running `migrate` Job and its
-   pods, and the next sync replaces the Job.
+   file shows it), open a pull request and merge it.
+
+   The first release has no earlier image: restore the manifests from before the
+   web app instead. Do not revert its whole pull request, which also deletes
+   ADR 0037 and this runbook. In this repository, `<merge-commit>` is that pull
+   request's merge commit, from the first `git log`:
+
+   ```bash
+   git checkout main && git pull
+   git log --first-parent --oneline -5 -- argocd/apps/directive-copilot
+   MERGE=<merge-commit>
+   git log --oneline "${MERGE:?}..HEAD" -- argocd/apps/directive-copilot
+   ```
+
+   Expect: the second `git log` prints nothing. If not, stop: the restore would
+   undo those later changes too. Otherwise:
+
+   ```bash
+   git checkout -b revert-directive-copilot-web-app
+   git restore --source="${MERGE:?}^1" --staged --worktree -- \
+     argocd/apps/directive-copilot
+   git status --short
+   git commit -m 'fix: revert directive-copilot web app manifests'
+   git push -u origin revert-directive-copilot-web-app
+   gh pr create --base main --head revert-directive-copilot-web-app \
+     --title 'fix: revert directive-copilot web app manifests' \
+     --body 'Roll back the first web app release, manifests only.'
+   ```
+
+   Expect: `git status` lists changes under `argocd/apps/directive-copilot`
+   only, the `app` and `migrate` manifests among them as deleted. Merge the pull
+   request.
+
+3. After the merge, look for a running operation:
 
    ```bash
    argocd app get prod-directive-copilot --show-operation --grpc-web
-   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
-     -l job-name=migrate --prefix --tail=-1
    ```
 
-   Only if it shows `Phase: Running` (the bad release still syncing or
-   retrying, which holds the revert back):
+   Only if it shows `Phase: Running` **and** its `Sync Revision` is not the
+   revert's merge commit (the bad release still syncing or retrying, which holds
+   the revert back), terminate it; termination deletes a running `migrate` Job
+   and its pods. A running sync of the revert itself: wait for it. (The
+   `Sync Revision` field is from ArgoCD knowledge, not tried.)
 
    ```bash
    argocd app terminate-op prod-directive-copilot --grpc-web
    ```
 
-3. **Always sync by hand.** If the bad release never got past its migration,
+4. **Always sync by hand.** If the bad release never got past its migration,
    the revert makes git equal what is live (a hook does not count in sync
    status), so auto-sync starts nothing and the old failed Job stays.
 
@@ -866,9 +906,32 @@ with it
    argocd app sync prod-directive-copilot --grpc-web
    ```
 
+   For the first release run this instead: without `--prune` a manual sync
+   leaves the `app` Deployment, Service and Ingress running (ArgoCD knowledge,
+   not tried).
+
+   ```bash
+   argocd app sync prod-directive-copilot --prune --grpc-web
+   ```
+
    `another operation is already in progress` means termination has not
    finished, or an automated sync has started: wait and run it again.
-4. Check the result:
+5. First release only: ArgoCD does not prune hooks, so after that sync delete
+   the `migrate` Job, which, if failed, would likely keep a job alert firing
+   (both from ArgoCD and monitoring chart knowledge, not tried). Then check, and
+   stop here:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot delete job migrate \
+     --ignore-not-found
+   argocd app get prod-directive-copilot --grpc-web |
+     grep -E 'Sync Status|Health Status'
+   kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy,ingress,job
+   ```
+
+   Expect: `Synced` and `Healthy`; no `app` Deployment or Ingress and no
+   `migrate` Job.
+6. A later release: check the result:
 
    ```bash
    kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \

@@ -384,6 +384,28 @@ night also set `suspend: true` in
 data is back, revert that change if made, patch `false` the same way, and
 expect `SUSPEND False`.
 
+During recovery that merge may not reach the cluster by itself: the CronJob is
+in sync wave 1, behind a healthy Postgres and a successful migration
+([ADR 0037](../decisions/0037-directive-copilot-migrates-in-a-sync-hook.md)).
+After the merge, terminate any running operation, reading the migration log
+first
+([Read a failed directive-copilot migration](checks.md#read-a-failed-directive-copilot-migration)),
+and sync the CronJob alone (that a selective sync skips the other waves and the
+migration hook is ArgoCD knowledge, not tried):
+
+```bash
+argocd app get prod-directive-copilot --show-operation --grpc-web
+# only if an operation is running:
+argocd app terminate-op prod-directive-copilot --grpc-web
+argocd app sync prod-directive-copilot \
+  --resource batch:CronJob:postgres-backup --grpc-web
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get cronjob postgres-backup
+```
+
+Expect: `SUSPEND True`. If not: `another operation is already in progress`
+means termination has not finished, or an automated sync has started: run the
+block again.
+
 A dump by hand, of a healthy database only:
 
 ```bash

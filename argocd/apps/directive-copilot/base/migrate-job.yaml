@@ -1,5 +1,6 @@
-# Runs on every sync, after Postgres (wave -2) and before the app (wave 1); a
-# failure leaves the running app alone (ADR 0037).
+# Runs on full syncs (selective ones, self-heal included, skip hooks), between
+# Postgres (wave -2) and the app (wave 1); a failure leaves the running app
+# alone (ADR 0037).
 apiVersion: batch/v1
 kind: Job
 metadata:

@@ -46,8 +46,9 @@ Rejected:
 - An unhealthy Postgres or a failed migration stops the sync before wave 1.
   The running app stays, but LiteLLM, Ollama and backup changes in the same
   sync wait too.
-- ArgoCD waits for health only before the last wave. Wave 1 is last and has no
-  hook, so a crash-looping app gives a `Succeeded` sync and a `Degraded` app.
+- ArgoCD does not wait for the last wave to become healthy. Wave 1 is last and
+  has no hook, so a crash-looping app gives a `Succeeded` sync and a `Degraded`
+  app.
 - A sync still waiting on Postgres or the Job, or retrying a failure, keeps its
   revision: a later merge, a rollback included, waits until it ends or is
   terminated
