@@ -183,31 +183,41 @@ manual sync, below.
 ### Sync an Application by hand
 
 When: an Application is `Sync failed` with retries exhausted, typically
-after Vault was sealed. Unseal first. Needs kubectl alone, no `argocd` CLI.
+after Vault was sealed. Unseal first.
+
+With a logged-in CLI, which keeps the Application's sync options:
 
 ```bash
 APP=prod-kube-prometheus-stack
-kubectl --kubeconfig "$PROD_KC" -n argocd patch application "$APP" \
+argocd app sync "$APP" --grpc-web
+```
+
+Expect: the Application moves to `Synced` and `Healthy` shortly after.
+
+If not: the `ComparisonError` check above. An expired session:
+[Log in to the ArgoCD CLI](access.md#log-in-to-the-argocd-cli). Prod's
+`prod-kube-prometheus-stack` needs the `monitoring` namespace that
+`prod-monitoring-secrets` owns, so sync `prod-monitoring-secrets` first
+([rebuild.md](../rebuild.md), step 18.2).
+
+With kubectl alone, only for an Application that renders no Secret, such as
+`prod-alerts`. An empty `sync` carries none of the Application's
+`syncPolicy.syncOptions`, so the apply is client-side even under
+`serverSideApply: true`, and writes a Secret's values into its
+`last-applied-configuration` annotation. **Never patch** `prod-cert-manager-issuers`,
+`prod-directive-copilot`, `prod-jobboard`, `prod-monitoring-secrets` or
+`prod-pve-exporter`.
+
+```bash
+APP=prod-alerts
+kubectl --kubeconfig "${PROD_KC:?}" -n argocd patch application "$APP" \
   --type merge \
   -p '{"operation":{"initiatedBy":{"username":"operator"},"sync":{}}}'
 ```
 
-Expect: the Application moves to `Synced` and `Healthy` shortly after. An
-empty `sync` uses the Application's own sources but none of its
-`syncPolicy.syncOptions`, such as `ServerSideApply`: the apply is client-side.
+Expect: the Application moves to `Synced` and `Healthy` shortly after.
 
-**Never use this on `prod-directive-copilot`:** a client-side apply writes its
-Secret values, `DATABASE_URL` among them, into the
-`last-applied-configuration` annotation. The same holds for any app with
-Secrets and `serverSideApply: true`. Use the CLI, which keeps the options:
-
-```bash
-argocd app sync prod-directive-copilot --grpc-web
-```
-
-If not: the `ComparisonError` check above. Prod's `prod-kube-prometheus-stack`
-needs the `monitoring` namespace that `prod-monitoring-secrets` owns, so
-sync `prod-monitoring-secrets` first ([rebuild.md](../rebuild.md), step 18.2).
+If not: use the CLI.
 
 ### Check the CMP sidecar
 
@@ -587,6 +597,10 @@ change to it.
   ([Release a directive-copilot version](#release-a-directive-copilot-version),
   steps 1 to 4).
 
+**Until the first sync after the web app's merge succeeds,** merge no change to
+`backup.sh`, `pull-model.sh` or `litellm-config.yaml`: a failed sync could
+still prune the ConfigMap that running workloads mount.
+
 On the first deploy the image pull is several GB: wait. A Deployment may read
 `Degraded` past 10 minutes and not-ready alerts may fire; then run this check.
 
@@ -741,7 +755,7 @@ If not, by what you see:
   is waiting for Postgres. Fix that first. After a bad `pgvector/pgvector`
   bump: merge its revert, run the terminate and sync commands below, then,
   from a second shell, delete the pod with
-  `kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod postgres-0`.
+  `kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot delete pod postgres-0`.
   A StatefulSet does not replace a never-ready pod on a revert (Kubernetes'
   "forced rollback"); the volume stays;
 - `Pending` pod: no node can take it; the `describe` output says why;
