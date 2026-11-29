@@ -456,8 +456,11 @@ kubectl --kubeconfig "$PROD_KC" get --raw /api/v1/nodes/talos-prod-<key>/proxy/h
    still show the old state, or fail while the kubelet restarts: repeat all four
    for a few minutes until the other three hold together. If they do not, STOP
    and do not apply the next node:
-   - Request `Pending`: the approver is down. Fix the app, or
+   - Request `Pending`: the approver is not approving. If its pod is not
+     `Running`, fix the app, or
      [approve by hand](checks.md#approve-a-kubelet-serving-certificate-by-hand).
+     If it is `Running`, read why with the approver-running branch of
+     [Check metrics-server](checks.md#check-metrics-server).
    - No request appears: look at the kubelet's service
      ([Fetch the talosconfig](access.md#fetch-the-talosconfig); `<node-ip>` is
      the node's `ip` in `prod.tfvars`):
@@ -541,15 +544,19 @@ kubectl --kubeconfig "$PROD_KC" -n argocd get pods
 kubectl --kubeconfig "$PROD_KC" -n argocd logs argocd-application-controller-0 --tail=500 | grep prod-metrics-server
 ```
 
-   If `argocd-application-controller-0` is not `1/1`, or the output names a
-   cause you can fix, fix it: the deletion then finishes by itself. Otherwise
-   delete the app's resources yourself, then drop the finalizer. Only here, and
-   only after the resources are gone. A terminating object accepts no new
-   finalizer, so the set cannot put it back.
+   An empty first line (no `deletionTimestamp`) means no deletion is under way:
+   it is not stuck, STOP and do not run the next block. If
+   `argocd-application-controller-0` is not `1/1`, or the output names a cause
+   you can fix, fix it: the deletion then finishes by itself. Otherwise delete
+   the app's resources yourself, then drop the finalizer. Only here, and only
+   after the resources are gone. A terminating object accepts no new finalizer,
+   so the set cannot put it back. The block deletes nothing unless the timestamp
+   is set.
 
 ```bash
 git checkout main && git pull &&
 cd "$(git rev-parse --show-toplevel)" &&
+test -n "$(kubectl --kubeconfig "$PROD_KC" -n argocd get application prod-metrics-server -o jsonpath='{.metadata.deletionTimestamp}')" &&
 MS_YAML="$(mktemp)" &&
 kustomize build --enable-helm argocd/apps/metrics-server/prod >"$MS_YAML" &&
 kubectl --kubeconfig "$PROD_KC" delete --ignore-not-found --timeout=2m -f "$MS_YAML" &&
@@ -562,7 +569,17 @@ rm -f "$MS_YAML"
    `NotFound` from the `patch` means the Application is already gone. If the
    resource delete fails or times out, STOP: the finalizer stays, and the error
    names the resource to look at.
-3. Only now revert the patch in `talos.tf` through a PR. Then run step 3 of
+3. Only now revert the patch in `talos.tf` through a PR. Once it is merged, and
+   before planning any node:
+
+```bash
+git checkout main && git pull &&
+cd "$(git rev-parse --show-toplevel)/terraform/environments/prod" &&
+grep -n serverTLSBootstrap talos.tf
+```
+
+   Expect nothing printed. A printed line means the pulled `main` still carries
+   the patch: STOP and plan nothing. Then run step 3 of
    [Turn on kubelet serving certificates](#turn-on-kubelet-serving-certificates)
    for each node that was applied, workers first. After each, repeat the `Ready`,
    boot ID and `healthz` checks of its step 4 until `Ready` and `healthz` hold,
@@ -613,27 +630,38 @@ qm terminal <vmid>
    state; its `health` line may stall or fail now), then:
 
 ```bash
+test -s "${TC_TMP:?}" && echo 'talosconfig is not empty'
 talosctl --talosconfig "$TC_TMP" -e <node-ip> -n <node-ip> services
 talosctl --talosconfig "$TC_TMP" -e <node-ip> -n <node-ip> logs kubelet --tail 50
 ```
 
-   Expect a reply. `apid` serves it, with no need for the Kubernetes API. If
-   there is none, power-cycle on `pve` with
-   `qm stop <vmid> && qm start <vmid>` (a hard power-off of the only etcd
-   member), wait a few minutes and repeat. Still none: STOP, Terraform cannot
-   reach the node either. Do not destroy or `-replace` the VM to get unstuck:
-   its disk holds etcd, and this repo has no etcd backup. What is left is
-   rebuilding prod ([rebuild.md](../rebuild.md), steps 16 to 18).
+   Expect the `not empty` line and a reply. `apid` serves it, with no need for
+   the Kubernetes API. Power-cycle only if all three hold: that line printed;
+   the commands fail with a connection timeout or `connection refused`; and you
+   have checked the console (`qm terminal <vmid>`) and found nothing to fix
+   there. Any other error is not a reason to power-cycle: STOP and fix it. On
+   `pve`, `qm stop <vmid> && qm start <vmid>` (a hard power-off of the only etcd
+   member), then wait a few minutes and repeat. Still timing out or refused:
+   STOP, Terraform cannot reach the node either. There is no documented way to
+   rebuild a live prod. [rebuild.md](../rebuild.md)'s Talos steps assume no VMs
+   and no state: do not run their `cp` lines, which would overwrite
+   `prod.tfvars`, a file with no backup. Leave the VMs, disks and Terraform
+   state untouched, and plan the rebuild separately. Do not destroy or
+   `-replace` the VM to get unstuck: its disk holds etcd, and this repo has no
+   etcd backup.
 3. Merge the PR that reverts the patch in `talos.tf`, if it is not merged yet;
    that PR leaves `argocd/apps/metrics-server/config.yaml` alone. Then:
 
 ```bash
 git checkout main && git pull &&
 cd "$(git rev-parse --show-toplevel)/terraform/environments/prod" &&
+! grep -n serverTLSBootstrap talos.tf &&
 terraform plan -var-file=prod.tfvars -target='talos_machine_configuration_apply.node["cp1"]'
 ```
 
-   Expect `0 to add, 1 to change, 0 to destroy` and no VM resource. The plan
+   The `grep` must print nothing. A printed line means the pulled `main` still
+   carries the patch; the block then plans nothing: STOP. Expect
+   `0 to add, 1 to change, 0 to destroy` and no VM resource. The plan
    refreshes the VMs through Proxmox and does not contact Talos. Then apply,
    answering `yes` only if it shows the same:
 
@@ -657,6 +685,13 @@ terraform apply -var-file=prod.tfvars -target='talos_machine_configuration_apply
    resource is `talos_machine_configuration_apply.node["cp1"]`. Destroying that
    resource does nothing to the node, since `talos.tf` sets no `on_destroy`. A VM
    resource in the plan is a stop.
+
+   A failed plain apply keeps the old state and may be run again. A failed
+   `-replace` apply leaves the resource out of state, so the next plan shows
+   `1 to add, 0 to change, 0 to destroy`. With
+   `talos_machine_configuration_apply.node["cp1"]` as the only resource, that is
+   expected: repeat step 2, then run the plain `-target` apply above (without
+   `-replace`) and answer `yes` to that plan.
 4. Wait a few minutes, then:
 
 ```bash
@@ -697,9 +732,13 @@ before may file no new request: from source, a kubelet restart removes only the
 self-signed `kubelet.crt` and `kubelet.key`, and the kubelet reuses a signed
 certificate that still matches the node until rotation is due. A listed request
 may be an old one: read its age. Pass such a node on `Ready`, the boot ID and
-`ok`, provided the metrics-server log
-([Check metrics-server](checks.md#check-metrics-server)) shows no `x509` error
-for it.
+`ok`, provided this returns CPU and memory figures for it (allow a minute) and
+the metrics-server log ([Check metrics-server](checks.md#check-metrics-server))
+shows no `x509` error for it:
+
+```bash
+kubectl --kubeconfig "$PROD_KC" top node talos-prod-<key>
+```
 
 If not: that entry's "If not".
 

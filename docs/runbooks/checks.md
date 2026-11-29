@@ -1151,6 +1151,13 @@ An `ApproveFailed` event, or an error in the log, names the reason. The approver
 leaves a request it refuses `Pending`. Fix the cause; approve by hand only if
 every condition in that entry holds.
 
+Events expire after about an hour. If none are listed and `logs` fails, find the
+approver's node with
+`kubectl --kubeconfig "$PROD_KC" -n kubelet-serving-cert-approver get pods -o wide`.
+If that node has a `Pending` request,
+[approve it by hand](#approve-a-kubelet-serving-certificate-by-hand), only if
+every condition there holds, then run the `logs` command again. Otherwise STOP.
+
 APIService `False` with no `Pending` request: the fault is between the API server
 and metrics-server.
 

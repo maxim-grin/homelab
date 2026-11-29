@@ -714,10 +714,10 @@ from `secret.yaml`.
     `talosctl`: `terraform output -raw talosconfig > ~/.talos/config`.
 
     **Resizing a node.** An untargeted apply also pushes any unapplied
-    machine config change to all three nodes; on a running cluster whose nodes
-    lack `serverTLSBootstrap`, do
+    machine config change to all three nodes; while `talos.tf` carries the
+    `serverTLSBootstrap` patch and a running node lacks it, do
     [Turn on kubelet serving certificates](runbooks/playbooks-and-terraform.md#turn-on-kubelet-serving-certificates)
-    first. Edit `memory` in `talos_nodes` and apply. The VM
+    before resizing. Edit `memory` in `talos_nodes` and apply. The VM
     keeps running with the old size until restarted, because the module sets
     `automatic_reboot = false`. One node at a time: `kubectl drain`, then
     `qm reboot <vmid>` on `pve` (a guest-level `talosctl reboot` does not pick
