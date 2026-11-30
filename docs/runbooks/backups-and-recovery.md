@@ -471,27 +471,32 @@ disk needs no Vault snapshot. Prints digests, file names and words, never a
 secret.
 
 1. Take a fresh prod dump ([Dump jobboard's database](#dump-jobboards-database))
-   with the apps quiet, then record its digest and keep a second copy on
-   another device:
+   with the apps quiet, keep a second copy on another device, then digest
+   both files in one command (`<second-copy-dir>` is the directory holding
+   the copy):
 
    ```bash
-   shasum -a 256 "$DUMP"
+   shasum -a 256 "${DUMP:?}" "<second-copy-dir>/$(basename "$DUMP")"
    ```
 
-   Run the same command on the second copy; the digests must match.
+   Expect two lines with the same digest. A copy on another machine: run the
+   command here on `"$DUMP"` alone, run `shasum -a 256` there on the copy's
+   path, and compare the two digests.
 
 2. Take a directive-copilot dump and copy the dumps off the box: the "dump
    by hand" and "copy the dumps off the box" blocks of
    [Dump directive-copilot's database](#dump-directive-copilots-database).
    Read its warning first: against a lost or re-initialised database, skip
-   the dump and only copy. In the same shell, record the archive's digest,
-   then keep a second copy on another device:
+   the dump and only copy. Keep a second copy of the archive on another
+   device, then, in the same shell, digest both files in one command:
 
    ```bash
-   shasum -a 256 "${TAR:?}"
+   shasum -a 256 "${TAR:?}" "<second-copy-dir>/$(basename "$TAR")"
    ```
 
-   Run the same command on the second copy; the digests must match.
+   Expect two lines with the same digest. A copy on another machine: run the
+   command here on `"$TAR"` alone, run `shasum -a 256` there on the copy's
+   path, and compare the two digests.
 
 3. The workstation-only files exist ([rebuild.md](../rebuild.md#4-files-that-live-only-on-the-workstation)).
    From the repo root:
