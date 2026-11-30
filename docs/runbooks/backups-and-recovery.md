@@ -4,9 +4,10 @@ Conventions (`$DEV_KC`, `$PROD_KC`, Vault address and token handling) are in
 [README.md](README.md). Run from the operator's workstation unless a block
 says it runs on a host. Nothing here prints a secret value.
 
-Almost nothing is backed up off the machine. Vault snapshots land on
-`nfs-01`, which is on the same SSD as everything else, so they cover a bad
-upgrade or a deleted secret, not a lost disk.
+Almost nothing is backed up off the machine. Vault snapshots and
+directive-copilot's nightly dumps land on `nfs-01`, which is on the same SSD
+as everything else, so they cover a bad change or deleted data, not a lost
+disk.
 
 Sections: [Vault snapshots](#vault-snapshots),
 [Restore Vault](#restore-vault), [What has no backup](#what-has-no-backup),
@@ -106,8 +107,10 @@ Losing one is not recoverable from git or from the cluster.
 | `terraform/environments/prod/terraform.tfstate` | Holds the Talos PKI and the kubeconfig. Lost state means rebuilding the prod cluster. |
 | The Vault unseal key and root token | Without them an existing Vault stays sealed and no snapshot can be restored. A lost disk needs neither: a rebuild initialises Vault fresh and re-seeds it from `secret.yaml`. |
 
-Only Vault has snapshots; everything else on the NFS export is lost with
-the SSD. Details and the full table:
+Everything on `nfs-01` is lost with the SSD, Vault's snapshots and
+directive-copilot's dumps included; only copies taken off the box survive
+([Check the off-box set](#check-the-off-box-set)). Details and the full
+tables:
 [rebuild.md](../rebuild.md#4-files-that-live-only-on-the-workstation) and
 [rebuild.md](../rebuild.md#what-is-destroyed-and-not-backed-up).
 
@@ -364,6 +367,11 @@ box before anything that can lose prod's volumes. A CronJob
 `postgres-backup` volume and keeps the newest 14
 ([ADR 0035](../decisions/0035-directive-copilot-data-on-nfs.md)).
 
+**No restore procedure for these dumps is documented or tested yet.** Keep
+the files. Today the app creates only the `vector` extension and its
+migration version record; data worth keeping arrives with later app
+features.
+
 **Database lost or re-initialised? Do not run a dump.** Suspend the CronJob,
 or copy the dumps out, BEFORE recovering: a dump of an empty database
 succeeds, and after 14 runs, nightly or manual, none of the good ones is
@@ -451,22 +459,46 @@ warning above applies. Remove old directories only through
 
 ### Check the off-box set
 
-When: before swapping the SSD or any rebuild that loses prod's volumes. Prod
-holds one thing that cannot be regenerated, jobboard's database; Vault
+When: before swapping the SSD or any rebuild that loses prod's volumes. App
+data in prod that cannot be regenerated: jobboard's database and the
+shortener's links ([ADR 0033](../decisions/0033-shortener-sqlite-on-nfs.md)).
+No step here copies the links, as no way to is documented.
+directive-copilot's database holds nothing worth keeping yet (the
+`vector` extension and the migration version record); step 2 copies its
+dumps all the same, ready for when later app features write data. Vault
 rebuilds from `ansible/secret.yaml`'s seed and the apps from git, so a lost
-disk needs no Vault snapshot. Prints digests and words, never a secret.
+disk needs no Vault snapshot. Prints digests, file names and words, never a
+secret.
 
 1. Take a fresh prod dump ([Dump jobboard's database](#dump-jobboards-database))
-   with the apps quiet, then record its digest and keep a second copy on
-   another device:
+   with the apps quiet, keep a second copy on another device, then digest
+   both files in one command (`<second-copy-dir>` is the directory holding
+   the copy):
 
    ```bash
-   shasum -a 256 "$DUMP"
+   shasum -a 256 "${DUMP:?}" "<second-copy-dir>/$(basename "$DUMP")"
    ```
 
-   Run the same command on the second copy; the digests must match.
+   Expect two lines with the same digest. A copy on another machine: run the
+   command here on `"$DUMP"` alone, run `shasum -a 256` there on the copy's
+   path, and compare the two digests.
 
-2. The workstation-only files exist ([rebuild.md](../rebuild.md#4-files-that-live-only-on-the-workstation)).
+2. Take a directive-copilot dump and copy the dumps off the box: the "dump
+   by hand" and "copy the dumps off the box" blocks of
+   [Dump directive-copilot's database](#dump-directive-copilots-database).
+   Read its warning first: against a lost or re-initialised database, skip
+   the dump and only copy. Keep a second copy of the archive on another
+   device, then, in the same shell, digest both files in one command:
+
+   ```bash
+   shasum -a 256 "${TAR:?}" "<second-copy-dir>/$(basename "$TAR")"
+   ```
+
+   Expect two lines with the same digest. A copy on another machine: run the
+   command here on `"$TAR"` alone, run `shasum -a 256` there on the copy's
+   path, and compare the two digests.
+
+3. The workstation-only files exist ([rebuild.md](../rebuild.md#4-files-that-live-only-on-the-workstation)).
    From the repo root:
 
    ```bash
@@ -480,24 +512,27 @@ disk needs no Vault snapshot. Prints digests and words, never a secret.
    done
    ```
 
-3. The ansible-vault password opens the file (it asks for it):
+4. The ansible-vault password opens the file (it asks for it):
 
    ```bash
    ansible-vault view ansible/secret.yaml >/dev/null; echo "rc=$?"
    ```
 
-4. Every prod and dev app is Synced and Healthy
+5. Every prod and dev app is Synced and Healthy
    ([List Applications with sync and health](checks.md#list-applications-with-sync-and-health)),
    so the swap starts from a known-good state.
 
-5. By hand: the Vault unseal key and root token are in the password
+6. By hand: the Vault unseal key and root token are in the password
    manager. After the swap the old pair is useless, since a rebuilt Vault is
    initialised fresh; record the new pair straight after
    `vault operator init`.
 
-Expect: matching digests, no `MISSING`, `rc=0`, and all apps healthy. If not:
-fix it before the swap; a missing tfvars is recreated from its `.example`,
-a lost ansible-vault password is not recoverable.
+Expect: matching digests for the jobboard dump and the directive-copilot
+archive, the archive listing the dump step 2 wrote (unless skipped), no
+`MISSING`, `rc=0`, and all apps healthy. If not: fix it before the swap; for
+a failed directive-copilot dump or copy, follow that entry's own "If not"
+lines; a missing tfvars is recreated from its `.example`, a lost
+ansible-vault password is not recoverable.
 
 ## Rebuild pointers
 
