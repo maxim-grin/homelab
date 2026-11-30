@@ -710,10 +710,13 @@ port-forward was not up within 5 seconds: free the port or run the block
 again. `Unknown` with a `ComparisonError` is an unseeded path or a sealed
 Vault ([Is Vault up and unsealed](#is-vault-up-and-unsealed)). `No
 connected db` means a wrong master key: the gateway has no database, so it
-answers 400, not 401. If `chat-dev` fails on data policy, record the error
-and decide; do not silently turn zero data retention off. If `embed` fails,
-read the `ollama` pod's `pull-model` init container log. A request carrying
-its own `extra_body.provider` replaces the provider pin, so send none.
+answers 400, not 401. If `chat-dev` fails on data policy, check the
+OpenRouter account's training setting for free models. Zero data retention is
+off on purpose
+([directive-copilot ADR 0008](https://github.com/maxim-grin/directive-copilot/blob/main/docs/decisions/0008-zero-data-retention-off-for-now.md)):
+turning it on disables the pinned providers. If `embed` fails, read the
+`ollama` pod's `pull-model` init container log. A request carrying its own
+`extra_body.provider` replaces the provider pin, so send none.
 
 A re-seeded master key or OpenRouter key reaches the pod only after a sync
 (`argocd app get prod-directive-copilot --hard-refresh --grpc-web`, as git did
