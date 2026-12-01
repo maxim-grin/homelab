@@ -58,9 +58,9 @@ If not: [rebuild.md](../rebuild.md) covers growing a disk (`growpart`,
 
 ### Resize a node
 
-When: you changed `memory` (or cores) of a VM and applied. The `talos-node`,
-`nfs-server` and `vault-vm` modules (Talos nodes, `nfs-01`, `vault-02`) set
-`automatic_reboot = false`, so the apply ends with the VM "needs to be
+When: you changed `memory`, cores or the CPU type of a VM and applied. The
+`talos-node`, `nfs-server` and `vault-vm` modules (Talos nodes, `nfs-01`,
+`vault-02`) set `automatic_reboot = false`, so the apply ends with the VM "needs to be
 rebooted" and keeps the old size until restarted. The provider reports that
 as an Error, once per node, after writing the change: expect it; any other
 error is a stop. Do not set `automatic_reboot = true` in response. The dev VMs (`ubuntu-vm`,
@@ -74,7 +74,9 @@ the node's vmid, in `ansible/secret.yaml` under `proxmox_vm_ids`; run on `pve`.
 qm reboot <vmid>
 ```
 
-Expect: the node returns and reports the new size. For Talos, a guest-level
+Expect: the node returns and reports the new size; after a CPU type change to
+`x86-64-v3`, `grep -c -w avx2 /proc/cpuinfo` in a pod on it prints more
+than 0. For Talos, a guest-level
 `talosctl reboot` does not pick up the new size; use `qm reboot`.
 
 If not: `qm status <vmid>`; see [checks.md](checks.md) for host checks.

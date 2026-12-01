@@ -100,7 +100,8 @@ spec:
               cpu: 100m
               memory: 512Mi
             limits:
-              cpu: 2
+              # One thread per node core is started; a lower limit throttles them.
+              cpu: 4
               memory: 2Gi
       volumes:
         - name: models
