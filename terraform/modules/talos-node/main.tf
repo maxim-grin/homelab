@@ -34,7 +34,8 @@ resource "proxmox_vm_qemu" "node" {
     limit   = 0
     numa    = false
     sockets = 1
-    type    = "x86-64-v2-AES"
+    # v3 for AVX2: x86-64-v2-AES hid it from the embedding model (ADR 0039).
+    type = "x86-64-v3"
   }
 
   machine = "q35"
