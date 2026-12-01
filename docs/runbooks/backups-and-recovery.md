@@ -620,8 +620,11 @@ the restore pod's hour passes at any point, delete the pod and
      "SELECT datname FROM pg_database WHERE datname LIKE 'copilot%' ORDER BY 1"
    ```
 
+   Expect: one name per line, `copilot` among them unless it is lost. If not:
+   [start the restore pod](#start-the-restore-pod) again.
+
    A `copilot_old` listed now is an earlier replacement's. Set it aside under a
-   dated name, which deletes nothing:
+   dated name, which deletes nothing; with none listed, skip this:
 
    ```bash
    kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
@@ -629,7 +632,11 @@ the restore pod's hour passes at any point, delete the pod and
      "ALTER DATABASE copilot_old RENAME TO copilot_old_$(date +%Y%m%d%H%M%S)"
    ```
 
-   **Do this here only, before step 3 first runs.** From then on a `copilot_old`
+   Expect: `ALTER DATABASE`, and the list command, run again, shows no
+   `copilot_old`. If not, stop here: **do not go on while a `copilot_old` is
+   listed**, as step 5 would later drop it.
+
+   **Do this here only, before step 3 first swaps.** From then on a `copilot_old`
    is this replacement's: the database that was live until step 3 renamed it.
 2. Run the restore block of [Try the newest dump](#try-the-newest-dump), without
    taking a new dump. Set `RESTORE_DUMP` to a dump from before the damage: the
@@ -655,9 +662,14 @@ the restore pod's hour passes at any point, delete the pod and
    ```
 
    Expect: both checks show `1`, then `ALTER DATABASE` four times, with the
-   terminated sessions after the first. If not, or if the output was cut off:
-   [If a swap stops part way](#if-a-swap-stops-part-way). No command here
-   deletes anything.
+   terminated sessions after the first. No command here deletes anything.
+
+   If it ends in `division by zero` before any `1` is shown, nothing changed: an
+   earlier `copilot_old` is still there. Do step 1's rename, then this step
+   again; the cases under
+   [If a swap stops part way](#if-a-swap-stops-part-way) do not apply. Any other
+   failure, or output cut off:
+   [If a swap stops part way](#if-a-swap-stops-part-way).
 
 4. The dump may be older than the running release, so sync, which runs the
    migration; then check:
@@ -752,8 +764,9 @@ connect, check the `postgres-0` pod.
 
 Take the case that matches. A dated `copilot_old_...` counts for none of them.
 The cases rely on step 1 of the replacement: a `copilot_old` is the database
-that was live before step 3. If step 1's check was skipped, drop nothing and do
-not go back until you have read what each database holds.
+that was live before step 3. If step 1 did not set an earlier one aside (skipped,
+or its rename failed), no case applies: drop nothing and do not go back until you
+have read what each database holds.
 
 **`copilot|f`.** Unlock it; it keeps what it holds:
 
@@ -786,7 +799,7 @@ Expect: `ALTER DATABASE` twice. Then list the databases again.
 | ---------------- | ------------------ | -- |
 | `copilot_old` only | `copilot` is the dump: swapped | go on with step 4, or [go back](#go-back-to-the-old-database-untried) |
 | `copilot_restore` only | `copilot` is what was live: not swapped, or gone back | to serve `copilot_restore`, if it passed step 2's count check, run step 3. To keep `copilot`, run the cleanup block of [Try the newest dump](#try-the-newest-dump), then resume the backups as in [going back](#go-back-to-the-old-database-untried) |
-| both | swapped, and step 2 was run again | [drop `copilot_restore`](#drop-a-scratch-database), then take the first row |
+| both | swapped, and step 2 was run again (not after step 3 refused before showing any `1`: see step 3) | [drop `copilot_restore`](#drop-a-scratch-database), then take the first row |
 | neither | after a lost database whose `copilot_restore` you just renamed, `copilot` is the dump; otherwise there is nothing to swap or go back to | after that rename, go on with step 4; otherwise run step 2 if a dump is still to be served |
 
 ## Before an SSD swap
