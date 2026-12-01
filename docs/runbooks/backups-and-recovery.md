@@ -664,11 +664,12 @@ the restore pod's hour passes at any point, delete the pod and
    Expect: both checks show `1`, then `ALTER DATABASE` four times, with the
    terminated sessions after the first. No command here deletes anything.
 
-   If it ends in `division by zero` before any `1` is shown, nothing changed: an
-   earlier `copilot_old` is still there. Do step 1's rename, then this step
-   again; the cases under
-   [If a swap stops part way](#if-a-swap-stops-part-way) do not apply. Any other
-   failure, or output cut off:
+   If it ends in `division by zero` before any `1` is shown, nothing changed: a
+   `copilot_old` is already there. If this replacement has not swapped yet, it is
+   an earlier one's: do step 1's rename, then this step again; the cases under
+   [If a swap stops part way](#if-a-swap-stops-part-way) do not apply. If it has
+   swapped, that `copilot_old` was live before the swap: **do not rename it**,
+   and use those cases. Any other failure, or output cut off:
    [If a swap stops part way](#if-a-swap-stops-part-way).
 
 4. The dump may be older than the running release, so sync, which runs the
@@ -799,7 +800,7 @@ Expect: `ALTER DATABASE` twice. Then list the databases again.
 | ---------------- | ------------------ | -- |
 | `copilot_old` only | `copilot` is the dump: swapped | go on with step 4, or [go back](#go-back-to-the-old-database-untried) |
 | `copilot_restore` only | `copilot` is what was live: not swapped, or gone back | to serve `copilot_restore`, if it passed step 2's count check, run step 3. To keep `copilot`, run the cleanup block of [Try the newest dump](#try-the-newest-dump), then resume the backups as in [going back](#go-back-to-the-old-database-untried) |
-| both | swapped, and step 2 was run again (not after step 3 refused before showing any `1`: see step 3) | [drop `copilot_restore`](#drop-a-scratch-database), then take the first row |
+| both | swapped, and step 2 was run again (not when step 3 refused before any swap: see step 3) | [drop `copilot_restore`](#drop-a-scratch-database), then take the first row |
 | neither | after a lost database whose `copilot_restore` you just renamed, `copilot` is the dump; otherwise there is nothing to swap or go back to | after that rename, go on with step 4; otherwise run step 2 if a dump is still to be served |
 
 ## Before an SSD swap
