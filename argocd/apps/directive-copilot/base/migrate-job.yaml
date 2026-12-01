@@ -47,6 +47,10 @@ spec:
                 secretKeyRef:
                   name: directive-copilot-db
                   key: DATABASE_URL
+            # Sizes the vector column when its table is created; later changes
+            # alter nothing.
+            - name: EMBED_DIM
+              value: "768"
           volumeMounts:
             - name: tmp
               mountPath: /tmp

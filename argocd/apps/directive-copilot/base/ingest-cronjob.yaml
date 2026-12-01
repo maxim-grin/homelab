@@ -1,0 +1,83 @@
+# A template for hand-made Jobs, never a schedule: a deploy must not call a
+# model (ADR 0038, runbook "Ingest the directives").
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ingest
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  suspend: true
+  # Required by the API; suspended, it never fires.
+  schedule: "0 0 1 1 *"
+  # Binds scheduled runs only: nothing stops two hand-made Jobs at once.
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      # For all attempts together. Embedding speed on the cluster is unmeasured.
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            # Not `app`, which the Service selects.
+            app: ingest
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingest
+              # The same image as the app: the overlay's `images:` moves both.
+              image: ghcr.io/maxim-grin/directive-copilot
+              imagePullPolicy: IfNotPresent
+              args: ["python", "-m", "copilot.ingest"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: directive-copilot-db
+                      key: DATABASE_URL
+                # The same as the app's: search must embed as ingest did.
+                - name: LLM_BASE_URL
+                  value: http://litellm:4000
+                - name: LLM_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: directive-copilot-llm
+                      key: LITELLM_MASTER_KEY
+                - name: EMBED_MODEL
+                  value: embed
+                # Stored on each chunk; must name the model behind the alias
+                # in litellm-config.yaml.
+                - name: EMBED_MODEL_NAME
+                  value: nomic-embed-text:v1.5
+                - name: EMBED_DIM
+                  value: "768"
+                # The trailing space is part of the model's task prefix.
+                - name: EMBED_DOC_PREFIX
+                  value: "search_document: "
+                - name: EMBED_QUERY_PREFIX
+                  value: "search_query: "
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: tmp
+              emptyDir: {}

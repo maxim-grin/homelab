@@ -46,6 +46,25 @@ spec:
                   key: DATABASE_URL
             - name: ENV
               value: homelab
+            # The same as the ingest CronJob's: search must embed as ingest did.
+            - name: LLM_BASE_URL
+              value: http://litellm:4000
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: directive-copilot-llm
+                  key: LITELLM_MASTER_KEY
+            - name: EMBED_MODEL
+              value: embed
+            - name: EMBED_MODEL_NAME
+              value: nomic-embed-text:v1.5
+            - name: EMBED_DIM
+              value: "768"
+            # The trailing space is part of the model's task prefix.
+            - name: EMBED_DOC_PREFIX
+              value: "search_document: "
+            - name: EMBED_QUERY_PREFIX
+              value: "search_query: "
           volumeMounts:
             - name: tmp
               mountPath: /tmp
