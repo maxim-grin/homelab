@@ -326,7 +326,7 @@ Prod data, all on `nfs-01`'s prod share
 | ---- | ------ | ------------- |
 | jobboard database | `data-postgres-0` in `jobboard`, 5Gi | No |
 | shortener links | `shortener-data`, 1Gi | No, and no dump or off-box copy is documented ([ADR 0033](decisions/0033-shortener-sqlite-on-nfs.md)) |
-| directive-copilot database | `data-postgres-0` in `directive-copilot`, 10Gi | Today yes: the app creates only the `vector` extension and its migration version record. Data worth keeping arrives with later app features |
+| directive-copilot database | `data-postgres-0` in `directive-copilot`, 10Gi | Today yes: [ingest](runbooks/checks.md#ingest-the-directives) recreates its documents and chunks from the PDFs in the app's image. Data that cannot be rebuilt arrives with later app features |
 | directive-copilot dumps | `postgres-backup`, 5Gi; nightly, newest 14 | Copies of that database on the same disk: not protection against losing the disk ([ADR 0035](decisions/0035-directive-copilot-data-on-nfs.md)) |
 | directive-copilot embedding model | `ollama-models`, 2Gi | Yes: Ollama pulls it again when the volume is empty |
 | Grafana database | Grafana's volume in `monitoring`, 5Gi | Dashboards committed under `argocd/apps/grafana-dashboards` come back from git; anything made only in the UI does not |
@@ -1052,6 +1052,8 @@ from `secret.yaml`.
     Ollama pulls the embedding model again. Before doing anything with
     older dumps, read
     [Dump directive-copilot's database](runbooks/backups-and-recovery.md#dump-directive-copilots-database).
+    It holds no directives until you
+    [ingest them](runbooks/checks.md#ingest-the-directives).
 
 19. **Alerting rollout** — the Proxmox exporter, scrapes and alert rules,
     delivered by `root-prod` from `main`
@@ -1299,6 +1301,7 @@ Roughly in order of how much they would hurt.
 4. **The shortener's links have no documented copy method** and are lost
    with the disk ([ADR 0033](decisions/0033-shortener-sqlite-on-nfs.md)).
 5. **Copy directive-copilot's dumps off the machine** (same checklist as
-   item 1). They and the database share the disk. Today the app creates only
-   the `vector` extension and its migration version record, so this starts
-   to matter when later app features write data.
+   item 1). They and the database share the disk. Today
+   [ingest](runbooks/checks.md#ingest-the-directives) can rebuild what the
+   database holds, so this starts to matter when later app features write
+   data.

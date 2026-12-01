@@ -17,6 +17,7 @@ resources:
   - migrate-job.yaml
   - app-deployment.yaml
   - app-service.yaml
+  - ingest-cronjob.yaml
 
 # Same wave as their consumers: at an earlier one, a sync that then failed on
 # the migration had already pruned the old ConfigMap running workloads mount.

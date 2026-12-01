@@ -50,3 +50,4 @@ Context or Decision.
 | [0035](0035-directive-copilot-data-on-nfs.md) | directive-copilot keeps Postgres and its dumps on nfs-prod | Accepted | 2026-11-26 |
 | [0036](0036-metrics-server-verified-tls.md) | metrics-server on prod verifies the kubelets it scrapes | Accepted | 2026-11-28 |
 | [0037](0037-directive-copilot-migrates-in-a-sync-hook.md) | directive-copilot migrates in a Sync hook Job, ordered by sync waves | Accepted | 2026-11-29 |
+| [0038](0038-directive-copilot-ingest-by-hand.md) | directive-copilot ingests only from a Job made by hand | Accepted | 2026-12-01 |

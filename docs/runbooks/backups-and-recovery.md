@@ -17,6 +17,7 @@ Sections: [Vault snapshots](#vault-snapshots),
 [Restore jobboard's database into prod](#restore-jobboards-database-into-prod),
 [Flip jobs.mgryn.cc to prod](#flip-jobsmgryncc-to-prod),
 [Dump directive-copilot's database](#dump-directive-copilots-database),
+[Restore directive-copilot's database](#restore-directive-copilots-database),
 [Rebuild pointers](#rebuild-pointers).
 
 ## Vault snapshots
@@ -367,10 +368,10 @@ box before anything that can lose prod's volumes. A CronJob
 `postgres-backup` volume and keeps the newest 14
 ([ADR 0035](../decisions/0035-directive-copilot-data-on-nfs.md)).
 
-**No restore procedure for these dumps is documented or tested yet.** Keep
-the files. Today the app creates only the `vector` extension and its
-migration version record; data worth keeping arrives with later app
-features.
+To load one back:
+[Restore directive-copilot's database](#restore-directive-copilots-database).
+The documents and chunks can also be rebuilt from the PDFs in the app's image
+([Ingest the directives](checks.md#ingest-the-directives)).
 
 **Database lost or re-initialised? Do not run a dump.** Suspend the CronJob,
 or copy the dumps out, BEFORE recovering: a dump of an empty database
@@ -455,6 +456,207 @@ not pick the old one up. A recreated database therefore starts empty: the
 warning above applies. Remove old directories only through
 [Clean up retained nfs-prod volumes](#clean-up-retained-nfs-prod-volumes).
 
+## Restore directive-copilot's database
+
+Both entries below run from one hand-made pod with the dumps mounted
+read-only.
+
+### Start the restore pod
+
+When: first step of either entry below. The image is read from the live
+StatefulSet, so it is the pinned `pgvector/pgvector` tag and digest of the
+prod overlay and `pg_restore` matches the server. The pod ends itself after an
+hour.
+
+```bash
+IMAGE="$(kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get statefulset postgres \
+  -o jsonpath='{.spec.template.spec.containers[0].image}')"
+echo "$IMAGE"
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot create -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restore
+  labels:
+    app: restore
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 3600
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: restore
+      image: ${IMAGE:?}
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        - name: PGHOST
+          value: postgres
+        - name: PGUSER
+          value: copilot
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: directive-copilot-db
+              key: POSTGRES_PASSWORD
+      volumeMounts:
+        - name: backup
+          mountPath: /backup
+          readOnly: true
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 512Mi
+  volumes:
+    - name: backup
+      persistentVolumeClaim:
+        claimName: postgres-backup
+        readOnly: true
+EOF
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot wait \
+  --for=condition=Ready pod/restore --timeout=5m
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot exec restore -- ls -l /backup
+```
+
+Expect: a `pgvector/pgvector:<tag>@sha256:<digest>` line, `pod/restore
+created`, `condition met` and the `.dump` files. If not: `AlreadyExists` is
+the pod of an earlier run; delete it
+(`kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod restore`)
+and run the block again. A pod that stays `Pending`: `describe pod restore`.
+
+### Try the newest dump
+
+When: after the first ingest, and to check that the dumps still load. It
+writes only to a scratch database, `copilot_restore`, on the live server.
+First take a fresh dump ("A dump by hand" under
+[Dump directive-copilot's database](#dump-directive-copilots-database)), run no
+ingest until the end, and
+[start the restore pod](#start-the-restore-pod). `RESTORE_DUMP` is empty for
+the newest dump, else a file name from the pod's `ls`:
+
+```bash
+RESTORE_DUMP=
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
+  env RESTORE_DUMP="$RESTORE_DUMP" bash -c '
+    set -euo pipefail
+    dumps=(/backup/copilot-????????T??????Z.dump)
+    dump="${RESTORE_DUMP:+/backup/$RESTORE_DUMP}"
+    dump="${dump:-${dumps[-1]}}"
+    [ -f "$dump" ] || { echo "no dump: $dump" >&2; exit 1; }
+    echo "restoring $dump"
+    createdb copilot_restore
+    pg_restore --exit-on-error -d copilot_restore "$dump"
+    # The scratch database first: its counts show even if the live one fails.
+    for db in copilot_restore copilot; do
+      for table in documents chunks; do
+        count="$(psql -d "$db" -tAc "select count(*) from $table")"
+        echo "$db $table $count"
+      done
+    done
+  '
+```
+
+Expect: `restoring /backup/copilot-<UTC timestamp>.dump`, the name of the dump
+just taken, then four lines: `documents` and `chunks` each with the same count
+in `copilot` and `copilot_restore`. If not: `database "copilot_restore" already
+exists` is left from an earlier run, so run the cleanup block below and then
+this one again. A `pg_restore` error means that dump does not load: keep it,
+and try an older one the same way.
+
+Cleanup:
+
+```bash
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
+  dropdb copilot_restore
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod restore
+```
+
+Expect: `pod "restore" deleted`. If not: `dropdb` names the reason; the pod
+can be deleted all the same and started again.
+
+### Replace the live database (untried)
+
+When: the live database is lost or wrong and a dump holds what it should.
+**These steps have never been run.** They keep the old database as
+`copilot_old` until the end. The app has no database while it is swapped.
+
+1. [Suspend the backup CronJob](#dump-directive-copilots-database), and run no
+   ingest until the end.
+2. [Start the restore pod](#start-the-restore-pod), then run the restore block
+   of [Try the newest dump](#try-the-newest-dump), without taking a new dump.
+   Set `RESTORE_DUMP` to a dump from before the damage: the newest may be of an
+   empty database. Go on only if `restoring` names that dump and both
+   `copilot_restore` counts are what it should hold. An error counting the
+   live `copilot` after them does not matter here.
+
+3. Swap the two. The first command shuts every client out of `copilot`:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
+     psql -d postgres -v ON_ERROR_STOP=1 \
+     -c 'ALTER DATABASE copilot ALLOW_CONNECTIONS false' \
+     -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'copilot'" \
+     -c 'ALTER DATABASE copilot RENAME TO copilot_old' \
+     -c 'ALTER DATABASE copilot_restore RENAME TO copilot'
+   ```
+
+   Expect: `ALTER DATABASE` three times, with the terminated sessions between.
+   If not: nothing is deleted. If the first rename failed, run the block again.
+   If only the last one failed, no `copilot` exists: run that `-c` command
+   alone.
+
+4. The dump may be older than the running release, so sync, which runs the
+   migration; then check:
+
+   ```bash
+   argocd app sync prod-directive-copilot --grpc-web
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot logs \
+     -l job-name=migrate --prefix --tail=-1
+   curl -sS -w ' %{http_code}\n' https://aerc.mgryn.cc/readyz
+   kubectl --kubeconfig "$PROD_KC" -n directive-copilot get cronjob postgres-backup
+   ```
+
+   Expect: `migration finished: upgraded` (or `ahead`),
+   `{"status":"ready"} 200` and still `SUSPEND True`. Then run the search in
+   [Ingest the directives](checks.md#ingest-the-directives). If not:
+   [Read a failed directive-copilot migration](checks.md#read-a-failed-directive-copilot-migration),
+   or go back to the old database:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
+     psql -d postgres -v ON_ERROR_STOP=1 \
+     -c 'ALTER DATABASE copilot ALLOW_CONNECTIONS false' \
+     -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'copilot'" \
+     -c 'ALTER DATABASE copilot RENAME TO copilot_restore' \
+     -c 'ALTER DATABASE copilot_old RENAME TO copilot' \
+     -c 'ALTER DATABASE copilot ALLOW_CONNECTIONS true'
+   ```
+
+   The restored database is then `copilot_restore` again; the cleanup block
+   under [Try the newest dump](#try-the-newest-dump) drops it. Stop here.
+
+5. Once satisfied, drop the old database (this cannot be undone), delete the
+   pod, and resume the backup CronJob as in step 1's entry:
+
+   ```bash
+   kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec restore -- \
+     dropdb copilot_old
+   kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod restore
+   ```
+
+   If the pod's hour has passed,
+   [start it](#start-the-restore-pod) again first.
+
 ## Before an SSD swap
 
 ### Check the off-box set
@@ -463,10 +665,10 @@ When: before swapping the SSD or any rebuild that loses prod's volumes. App
 data in prod that cannot be regenerated: jobboard's database and the
 shortener's links ([ADR 0033](../decisions/0033-shortener-sqlite-on-nfs.md)).
 No step here copies the links, as no way to is documented.
-directive-copilot's database holds nothing worth keeping yet (the
-`vector` extension and the migration version record); step 2 copies its
-dumps all the same, ready for when later app features write data. Vault
-rebuilds from `ansible/secret.yaml`'s seed and the apps from git, so a lost
+directive-copilot's database holds nothing that cannot be rebuilt yet
+(ingest recreates its documents and chunks from the PDFs in the app's image);
+step 2 copies its dumps all the same, ready for when later app features write
+data. Vault rebuilds from `ansible/secret.yaml`'s seed and the apps from git, so a lost
 disk needs no Vault snapshot. Prints digests, file names and words, never a
 secret.
 
