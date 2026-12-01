@@ -910,8 +910,9 @@ with the running release's code: add first, remove a release later
 
 After the merge, run [Check directive-copilot](#check-directive-copilot). A
 deploy stores no directives: if the release changes the parser or the
-chunking, [force an ingest](#force-an-ingest); if it changes only the packaged
-directives, [ingest them](#ingest-the-directives).
+chunking, or the deploy changes `EMBED_DOC_PREFIX`,
+[force an ingest](#force-an-ingest); if only the packaged directives change,
+[ingest them](#ingest-the-directives).
 
 ### Roll back directive-copilot
 
