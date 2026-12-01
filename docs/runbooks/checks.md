@@ -728,7 +728,8 @@ deploy/app`: the app sends it too.
 
 When: after the first deploy of a version that has the command, after the
 database came back empty, and after a release that changes the packaged
-directives. No deploy does this
+directives; after a change to how they are stored,
+[force it](#force-an-ingest). No deploy does this
 ([ADR 0038](../decisions/0038-directive-copilot-ingest-by-hand.md)). The
 `ingest` CronJob is suspended and only serves as the Job's template. Run one
 ingest at a time: nothing stops a second hand-made Job.
@@ -745,8 +746,10 @@ kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l "job-name=$JOB" \
   --prefix --tail=-1
 ```
 
-Expect: `condition met`, and a log line per directive with its edition, section
-and chunk counts and duration. A second run reports each directive unchanged.
+Expect: `condition met`, and a log line per directive: `directive <number>
+ingested` with its edition, section and chunk counts and seconds. A file
+already stored is skipped and logged `directive <number> unchanged`, as on a
+second run.
 
 If not: `wait` does not return early for a failed Job. Interrupt it, then run
 the `logs` command and `kubectl --kubeconfig "$PROD_KC" -n directive-copilot
@@ -767,6 +770,35 @@ Expect: five results, nearest first, each with distance, directive, edition,
 section, heading and the start of the text. That question should show
 Directive 060 section 2.3 among them. If not: a message that there are no
 chunks means the ingest above has not succeeded against this database.
+
+#### Force an ingest
+
+When: after deploying a change to the parser, the chunking or
+`EMBED_DOC_PREFIX`. A normal Job skips a file whose sha256 is already stored,
+so such a change never reaches the stored chunks; `--force` ingests every file
+again. **It also accepts an older edition:** run from a rolled-back image, it
+overwrites a newer edition with the older one. It never changes the embedding
+model: chunks stored under another `EMBED_MODEL_NAME` still stop it.
+
+On the operator's workstation, which needs `jq`: `create job --from` takes no
+arguments, so the flag is added to the Job before it is created.
+
+```bash
+JOB="ingest-force-$(date +%Y%m%d%H%M%S)"
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot create job "$JOB" \
+  --from=cronjob/ingest --dry-run=client -o json |
+  jq '.spec.template.spec.containers[0].args += ["--force"]' |
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot create -f -
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot wait \
+  --for=condition=complete "job/$JOB" --timeout=65m
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l "job-name=$JOB" \
+  --prefix --tail=-1
+```
+
+Expect: the Job `created`, `condition met`, and `directive <number> ingested`
+for every directive, none `unchanged`. If not: `no objects passed to create`
+means a command earlier in the pipe failed, and its message is above it.
+Otherwise as for the normal Job.
 
 ### Read a failed directive-copilot migration
 
@@ -876,9 +908,10 @@ with the running release's code: add first, remove a release later
    The merge is the deploy; the one line moves the migration Job, the app and
    the `ingest` CronJob.
 
-After the merge, run [Check directive-copilot](#check-directive-copilot). If
-the release changes the packaged directives, also
-[ingest them](#ingest-the-directives); a deploy does not.
+After the merge, run [Check directive-copilot](#check-directive-copilot). A
+deploy stores no directives: if the release changes the parser or the
+chunking, [force an ingest](#force-an-ingest); if it changes only the packaged
+directives, [ingest them](#ingest-the-directives).
 
 ### Roll back directive-copilot
 
