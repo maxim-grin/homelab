@@ -27,7 +27,10 @@ Rejected:
 - The type applies when a VM is shut down and started again
   ([Resize a node](../runbooks/playbooks-and-terraform.md#resize-a-node)).
 - During an ingest Ollama may use every core of its node.
-- The speed gain, and the share of each change in it, is not measured yet.
+- Measured on 2026-12-01: a batch of 16 chunks took 274 to 381 s before and
+  about 9 s after, and the whole ingest of 609 chunks took 6 min 1 s instead
+  of an estimated 3 to 4 hours. Both changes were applied together, so the
+  share of each is not known.
 
 ## Related
 
