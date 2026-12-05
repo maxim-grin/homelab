@@ -54,6 +54,12 @@ spec:
                 secretKeyRef:
                   name: directive-copilot-llm
                   key: LITELLM_MASTER_KEY
+            # Signs login sessions. The app refuses to start without it.
+            - name: AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: directive-copilot-auth
+                  key: AUTH_SECRET
             - name: EMBED_MODEL
               value: embed
             - name: EMBED_MODEL_NAME

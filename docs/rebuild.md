@@ -907,8 +907,9 @@ from `secret.yaml`.
     `jobboard/db` and `jobboard/ghcr` (database password and URL, cookie
     secret, image pull secret;
     [seed check](runbooks/checks.md#check-the-prod-jobboard-seed)), and
-    `directive-copilot/db` and `directive-copilot/llm` (database
-    password; LiteLLM master key and OpenRouter key);
+    `directive-copilot/db`, `directive-copilot/llm` and
+    `directive-copilot/auth` (database password; LiteLLM master key and
+    OpenRouter key; session signing key);
     the seed data is `secret.yaml`'s `kv-prod` and `kv-dev` blocks.
 
     An Application with an unseeded path or field renders nothing: it
