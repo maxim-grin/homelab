@@ -71,9 +71,10 @@ spec:
               value: "search_document: "
             - name: EMBED_QUERY_PREFIX
               value: "search_query: "
-            # The free alias until answers are checked; "chat" is the paid one.
+            # The paid, pinned alias. The free "chat-dev" cut off replies at the
+            # app's 4000-token output cap, failing the ask.
             - name: CHAT_MODEL
-              value: chat-dev
+              value: chat
             # Stored on each run, to tell homelab runs from Azure ones.
             - name: PROFILE
               value: homelab-openrouter
