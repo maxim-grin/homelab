@@ -71,6 +71,12 @@ spec:
               value: "search_document: "
             - name: EMBED_QUERY_PREFIX
               value: "search_query: "
+            # The free alias until answers are checked; "chat" is the paid one.
+            - name: CHAT_MODEL
+              value: chat-dev
+            # Stored on each run, to tell homelab runs from Azure ones.
+            - name: PROFILE
+              value: homelab-openrouter
           volumeMounts:
             - name: tmp
               mountPath: /tmp

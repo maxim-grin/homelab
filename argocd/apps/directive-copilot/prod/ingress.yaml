@@ -6,6 +6,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
     # ClusterIssuer owned by cert-manager-issuers.
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # An ask can take 150 s (embedding, then two model calls). At the default
+    # 60 s the browser gets a 504 while the run finishes and bills anyway.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "180"
 spec:
   ingressClassName: nginx
   tls:
