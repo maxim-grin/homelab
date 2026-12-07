@@ -44,6 +44,8 @@ spec:
           env:
             - name: MODEL
               value: nomic-embed-text:v1.5
+            - name: EXPECTED_DIGEST
+              value: sha256:0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f
             - name: HOME
               value: /models
             - name: OLLAMA_MODELS
