@@ -862,7 +862,7 @@ with the cluster, and the pod never serves until you decide:
   IMG="$(kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy/ollama \
     -o jsonpath='{.spec.template.spec.containers[0].image}')"
   kubectl --kubeconfig "$PROD_KC" -n directive-copilot run ollama-rm --rm -i \
-    --restart=Never --image="$IMG" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":10001,"runAsGroup":10001,"fsGroup":10001,"seccompProfile":{"type":"RuntimeDefault"}},"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-f","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5","/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
+    --restart=Never --image="$IMG" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":10001,"runAsGroup":10001,"fsGroup":10001,"seccompProfile":{"type":"RuntimeDefault"}},"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-v","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5","/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
   ```
 
   Then restart the controller to restore auto-sync (the same entry's resume

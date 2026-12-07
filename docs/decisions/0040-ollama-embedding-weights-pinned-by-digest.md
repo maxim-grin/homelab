@@ -11,7 +11,7 @@ different weights would mix incompatible vectors into one table.
 
 The first design pinned the manifest digest Ollama reports (`/api/tags`,
 `sha256:0a109f42...`) and compared it with `sha256sum` of the manifest file
-on the volume. That failed on prod and the pod crash-looped. Checked on an
+on the volume. That failed on prod (#204, reverted in #206) and the pod crash-looped. Checked on an
 Ollama 0.40.19 container: Ollama re-serializes the manifest when it stores
 it, so the file is 871 bytes on disk against 708 as served, and hashes to
 `8688dbc0...`, not the reported digest. The weights layer is stable: the
