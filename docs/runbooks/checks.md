@@ -840,22 +840,33 @@ cluster, and the pod never serves until you decide:
   needs a new `chunks` table and a full re-ingest
   ([Ingest the directives](#ingest-the-directives)): one embedding model per
   table, never a mix.
-- **Refuse it.** Remove the model's manifest from the volume and let the init
-  container pull again. The stuck pod has no running container to `exec`
-  into, so use a one-off pod on the same image and volume:
+- **Refuse it.** Remove the model's manifest from the volume so the init
+  container pulls again. **This recovery has not been run yet:** check each
+  step as you go. The stuck pod has no running container to `exec` into, so
+  the removal runs in a one-off pod on the same image and volume, with the
+  Deployment scaled to 0 so the volume is free. ArgoCD's `selfHeal` reverts a
+  manual scale, so pause it first: stop the ApplicationSet controller and set
+  `prod-directive-copilot` to `--sync-policy none`, as in
+  [Hold dev-jobboard still](backups-and-recovery.md#hold-dev-jobboard-still)
+  with that Application's name. Then:
 
   ```bash
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot scale deploy/ollama \
+    --replicas=0
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot wait --for=delete \
+    pod -l app=ollama --timeout=120s
   IMG="$(kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy/ollama \
     -o jsonpath='{.spec.template.spec.containers[0].image}')"
   kubectl --kubeconfig "$PROD_KC" -n directive-copilot run ollama-rm --rm -i \
-    --restart=Never --image="$IMG" --overrides='{"spec":{"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-f","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5"],"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
-  kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod -l app=ollama
+    --restart=Never --image="$IMG" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":10001,"runAsGroup":10001,"fsGroup":10001,"seccompProfile":{"type":"RuntimeDefault"}},"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-f","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
   ```
 
-  When the pod is running, `exec deploy/ollama -- ollama rm
-  nomic-embed-text:v1.5` does the same. The re-pull fails the check again
-  while the tag still points to the new content: then only the first option
-  is left.
+  Then restart the controller to restore auto-sync (the same entry's resume
+  step), which scales `ollama` back to 1. This deletes only the manifest
+  file: the blobs stay on the volume, orphaned until a re-pull reuses them.
+  The next start downloads the model from the internet, so the node needs a
+  connection. The re-pull fails the check again while the tag still points to
+  the new content: then only the first option is left.
 
 ### Read a failed directive-copilot migration
 

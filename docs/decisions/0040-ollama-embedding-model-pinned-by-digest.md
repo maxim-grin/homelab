@@ -7,9 +7,10 @@
 The `pull-model` init container pulled `nomic-embed-text:v1.5` by tag. A tag
 on Ollama's registry can be re-pointed, and the app allows one embedding
 model per `chunks` table: pgvector dimensions are fixed, so silently
-different weights would mix incompatible vectors into one table. The digests
-(the sha256 of the model's manifest file) read from the registry and from the
-volume agreed on 2026-12-07.
+different weights would mix incompatible vectors into one table. On
+2026-12-07 the registry's manifest digest and the prod cluster's `/api/tags`
+digest agreed, and the owner confirmed that `sha256sum` of the manifest file
+on the prod volume equals the pin.
 
 ## Decision
 
