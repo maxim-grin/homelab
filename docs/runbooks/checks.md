@@ -800,6 +800,79 @@ for every directive, none `unchanged`. If not: `no objects passed to create`
 means a command earlier in the pipe failed, and its message is above it.
 Otherwise as for the normal Job.
 
+### Read an ollama weights mismatch
+
+When: the `ollama` pod stays in `Init:Error` or `Init:CrashLoopBackOff`, or
+`embed` fails in [Check directive-copilot](#check-directive-copilot). The
+`pull-model` init container checks that the model's manifest lists
+`EXPECTED_WEIGHTS_DIGEST` and that the weights blob hashes to it, and fails
+closed
+([ADR 0040](../decisions/0040-ollama-embedding-weights-pinned-by-digest.md)).
+
+On the operator's workstation:
+
+```bash
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get pods -l app=ollama
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs deploy/ollama \
+  -c pull-model
+```
+
+Expect on success: the log ends `pull-model: nomic-embed-text:v1.5 weights
+verified`. To prove the pin against the live volume, from a running pod:
+
+```bash
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot exec deploy/ollama -- \
+  sha256sum /models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6
+```
+
+Expect: the `EXPECTED_WEIGHTS_DIGEST` in
+`argocd/apps/directive-copilot/base/ollama-deployment.yaml`, without its
+`sha256:` prefix.
+
+If not: a line `pull-model: weights mismatch for <model>: manifest does not
+reference expected X; digests it lists: ...` means the tag on Ollama's
+registry now points to other content, or the volume holds a different model
+than the one pinned. A line `weights mismatch ... expected X, actual Y` means
+the weights file on the volume is damaged or was replaced. Nothing is wrong
+with the cluster, and the pod never serves until you decide:
+
+- Find out what changed first: the digests listed in the log, and what
+  changed on the model's registry page. Do not bump on the strength of the
+  log alone.
+- **Accept it.** After review, change `EXPECTED_WEIGHTS_DIGEST` to the new
+  weights digest in `ollama-deployment.yaml` in a pull request. A different embedding model
+  needs a new `chunks` table and a full re-ingest
+  ([Ingest the directives](#ingest-the-directives)): one embedding model per
+  table, never a mix.
+- **Refuse it.** Remove the model's manifest and pinned weights blob from the volume so the init
+  container pulls again. **This recovery has not been run yet:** check each
+  step as you go. The stuck pod has no running container to `exec` into, so
+  the removal runs in a one-off pod on the same image and volume, with the
+  Deployment scaled to 0 so the volume is free. ArgoCD's `selfHeal` reverts a
+  manual scale, so pause it first: stop the ApplicationSet controller and set
+  `prod-directive-copilot` to `--sync-policy none`, as in
+  [Hold dev-jobboard still](backups-and-recovery.md#hold-dev-jobboard-still)
+  with that Application's name. Then:
+
+  ```bash
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot scale deploy/ollama \
+    --replicas=0
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot wait --for=delete \
+    pod -l app=ollama --timeout=120s
+  IMG="$(kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy/ollama \
+    -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot run ollama-rm --rm -i \
+    --restart=Never --image="$IMG" --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":10001,"runAsGroup":10001,"fsGroup":10001,"seccompProfile":{"type":"RuntimeDefault"}},"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-v","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5","/models/blobs/sha256-970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
+  ```
+
+  Then restart the controller to restore auto-sync (the same entry's resume
+  step), which scales `ollama` back to 1. This deletes only the manifest
+  file and the pinned blob: the other blobs stay on the volume, orphaned
+  until a re-pull reuses them.
+  The next start downloads the model from the internet, so the node needs a
+  connection. The re-pull fails the check again while the tag still points to
+  the new content: then only the first option is left.
+
 ### Read a failed directive-copilot migration
 
 When: `prod-directive-copilot` shows a failed or never-ending sync, or a new

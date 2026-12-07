@@ -52,3 +52,4 @@ Context or Decision.
 | [0037](0037-directive-copilot-migrates-in-a-sync-hook.md) | directive-copilot migrates in a Sync hook Job, ordered by sync waves | Accepted | 2026-11-29 |
 | [0038](0038-directive-copilot-ingest-by-hand.md) | directive-copilot ingests only from a Job made by hand | Accepted | 2026-12-01 |
 | [0039](0039-talos-nodes-x86-64-v3.md) | Talos nodes use the x86-64-v3 CPU type | Accepted | 2026-12-01 |
+| [0040](0040-ollama-embedding-weights-pinned-by-digest.md) | The ollama embedding weights are pinned by digest | Accepted | 2026-12-07 |

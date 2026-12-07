@@ -44,6 +44,8 @@ spec:
           env:
             - name: MODEL
               value: nomic-embed-text:v1.5
+            - name: EXPECTED_WEIGHTS_DIGEST
+              value: sha256:970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6
             - name: HOME
               value: /models
             - name: OLLAMA_MODELS
