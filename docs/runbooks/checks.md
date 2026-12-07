@@ -800,6 +800,63 @@ for every directive, none `unchanged`. If not: `no objects passed to create`
 means a command earlier in the pipe failed, and its message is above it.
 Otherwise as for the normal Job.
 
+### Read an ollama digest mismatch
+
+When: the `ollama` pod stays in `Init:Error` or `Init:CrashLoopBackOff`, or
+`embed` fails in [Check directive-copilot](#check-directive-copilot). The
+`pull-model` init container compares the model's manifest digest with
+`EXPECTED_DIGEST` and fails closed
+([ADR 0040](../decisions/0040-ollama-embedding-model-pinned-by-digest.md)).
+
+On the operator's workstation:
+
+```bash
+kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot get pods -l app=ollama
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs deploy/ollama \
+  -c pull-model
+```
+
+Expect on success: the log ends `pull-model: nomic-embed-text:v1.5 digest
+verified`. To prove the pin against the live volume, from a running pod:
+
+```bash
+kubectl --kubeconfig "$PROD_KC" -n directive-copilot exec deploy/ollama -- \
+  sha256sum /models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5
+```
+
+Expect: the `EXPECTED_DIGEST` in
+`argocd/apps/directive-copilot/base/ollama-deployment.yaml`, without its
+`sha256:` prefix.
+
+If not: a line `pull-model: digest mismatch for <model>: expected X, actual Y`
+means the tag on Ollama's registry now points to other content, or the volume
+holds a different model than the one pinned. Nothing is wrong with the
+cluster, and the pod never serves until you decide:
+
+- Find out what `Y` is first: what changed on the model's registry page. Do
+  not bump on the strength of the log alone.
+- **Accept it.** After review, change `EXPECTED_DIGEST` to `Y` in
+  `ollama-deployment.yaml` in a pull request. A different embedding model
+  needs a new `chunks` table and a full re-ingest
+  ([Ingest the directives](#ingest-the-directives)): one embedding model per
+  table, never a mix.
+- **Refuse it.** Remove the model's manifest from the volume and let the init
+  container pull again. The stuck pod has no running container to `exec`
+  into, so use a one-off pod on the same image and volume:
+
+  ```bash
+  IMG="$(kubectl --kubeconfig "$PROD_KC" -n directive-copilot get deploy/ollama \
+    -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot run ollama-rm --rm -i \
+    --restart=Never --image="$IMG" --overrides='{"spec":{"volumes":[{"name":"m","persistentVolumeClaim":{"claimName":"ollama-models"}}],"containers":[{"name":"ollama-rm","image":"'"$IMG"'","command":["rm","-f","/models/manifests/registry.ollama.ai/library/nomic-embed-text/v1.5"],"volumeMounts":[{"name":"m","mountPath":"/models"}]}]}}'
+  kubectl --kubeconfig "$PROD_KC" -n directive-copilot delete pod -l app=ollama
+  ```
+
+  When the pod is running, `exec deploy/ollama -- ollama rm
+  nomic-embed-text:v1.5` does the same. The re-pull fails the check again
+  while the tag still points to the new content: then only the first option
+  is left.
+
 ### Read a failed directive-copilot migration
 
 When: `prod-directive-copilot` shows a failed or never-ending sync, or a new
