@@ -44,6 +44,8 @@ spec:
           env:
             - name: MODEL
               value: nomic-embed-text:v1.5
+            # Source of truth: config/model-pins.yaml in maxim-grin/directive-copilot,
+            # whose CI scan fails if this value drifts from it.
             - name: EXPECTED_WEIGHTS_DIGEST
               value: sha256:970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6
             - name: HOME
