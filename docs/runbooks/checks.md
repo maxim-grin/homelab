@@ -728,8 +728,8 @@ deploy/app`: the app sends it too.
 
 When: after the first deploy of a version that has the command, after the
 database came back empty, and after a release that changes the packaged
-directives; after a change to how they are stored,
-[force it](#force-an-ingest). No deploy does this
+directives or bumps `NORMALIZER_VERSION` (0.7.0 did); after any other change to
+how they are stored, [force it](#force-an-ingest). No deploy does this
 ([ADR 0038](../decisions/0038-directive-copilot-ingest-by-hand.md)). The
 `ingest` CronJob is suspended and only serves as the Job's template. Run one
 ingest at a time: nothing stops a second hand-made Job.
@@ -748,8 +748,8 @@ kubectl --kubeconfig "$PROD_KC" -n directive-copilot logs -l "job-name=$JOB" \
 
 Expect: `condition met`, and a log line per directive: `directive <number>
 ingested` with its edition, section and chunk counts and seconds. A file
-already stored is skipped and logged `directive <number> unchanged`, as on a
-second run.
+already stored by the current text normalizer is skipped and logged
+`directive <number> unchanged`, as on a second run.
 
 If not: `wait` does not return early for a failed Job. Interrupt it, then run
 the `logs` command and `kubectl --kubeconfig "$PROD_KC" -n directive-copilot
@@ -773,10 +773,10 @@ chunks means the ingest above has not succeeded against this database.
 
 #### Force an ingest
 
-When: after deploying a change to the parser, the chunking or
-`EMBED_DOC_PREFIX`. A normal Job skips a file whose sha256 is already stored,
-so such a change never reaches the stored chunks; `--force` ingests every file
-again. **It also accepts an older edition:** run from a rolled-back image, it
+When: after deploying a change to the chunking or `EMBED_DOC_PREFIX`, or to the
+parser without a `NORMALIZER_VERSION` bump. A normal Job skips a file whose
+sha256 is already stored by the current normalizer, so such a change never
+reaches the stored chunks; `--force` ingests every file again. **It also accepts an older edition:** run from a rolled-back image, it
 overwrites a newer edition with the older one. It never changes the embedding
 model: chunks stored under another `EMBED_MODEL_NAME` still stop it.
 
@@ -982,10 +982,10 @@ with the running release's code: add first, remove a release later
    the `ingest` CronJob.
 
 After the merge, run [Check directive-copilot](#check-directive-copilot). A
-deploy stores no directives: if the release changes the parser or the
-chunking, or the deploy changes `EMBED_DOC_PREFIX`,
-[force an ingest](#force-an-ingest); if only the packaged directives change,
-[ingest them](#ingest-the-directives).
+deploy stores no directives: if the release changes the packaged directives or
+bumps `NORMALIZER_VERSION`, [ingest them](#ingest-the-directives); if it changes
+the chunking, or the parser without that bump, or the deploy changes
+`EMBED_DOC_PREFIX`, [force an ingest](#force-an-ingest).
 
 ### Roll back directive-copilot
 
