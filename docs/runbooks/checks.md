@@ -728,8 +728,8 @@ deploy/app`: the app sends it too.
 
 When: after the first deploy of a version that has the command, after the
 database came back empty, and after a release that changes the packaged
-directives or bumps `NORMALIZER_VERSION` (0.7.0 did); after any other change to
-how they are stored, [force it](#force-an-ingest). No deploy does this
+directives or bumps `NORMALIZER_VERSION` (0.7.0 and 0.9.0 did); after any other
+change to how they are stored, [force it](#force-an-ingest). No deploy does this
 ([ADR 0038](../decisions/0038-directive-copilot-ingest-by-hand.md)). The
 `ingest` CronJob is suspended and only serves as the Job's template. Run one
 ingest at a time: nothing stops a second hand-made Job.
