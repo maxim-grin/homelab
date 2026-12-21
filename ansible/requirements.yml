@@ -6,7 +6,7 @@
 # server certificate.
 collections:
   - name: kubernetes.core
-    version: "6.6.0"
+    version: "6.6.1"
   - name: community.general
     version: "13.5.2"
   - name: ansible.posix
