@@ -18,7 +18,7 @@ images:
   - name: ghcr.io/berriai/litellm
     newTag: "1.111.1@sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c"
   - name: ghcr.io/maxim-grin/directive-copilot
-    newTag: "0.11.0"
+    newTag: "0.11.0@sha256:9f79dc94bf71b61f2905887e7cdfc48cdffed99b7907bc6f96c6ae76688c3fef"
 
 patches:
   - target:
