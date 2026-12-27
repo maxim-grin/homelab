@@ -53,3 +53,4 @@ Context or Decision.
 | [0038](0038-directive-copilot-ingest-by-hand.md) | directive-copilot ingests only from a Job made by hand | Accepted | 2026-12-01 |
 | [0039](0039-talos-nodes-x86-64-v3.md) | Talos nodes use the x86-64-v3 CPU type | Accepted | 2026-12-01 |
 | [0040](0040-ollama-embedding-weights-pinned-by-digest.md) | The ollama embedding weights are pinned by digest | Accepted | 2026-12-07 |
+| [0041](0041-grafana-reads-directive-copilot-views.md) | Grafana reads directive-copilot's Postgres through views | Accepted | 2026-12-27 |

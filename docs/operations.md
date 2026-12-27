@@ -189,8 +189,10 @@ Dashboards are jsonnet in `dashboards/src/`, rendered to JSON under
 `argocd/apps/grafana-dashboards/prod/` and committed. Argo turns each JSON
 into a ConfigMap in `monitoring`; Grafana's sidecar loads it into the
 Homelab folder: Homelab overview (Grafana's home page), Proxmox,
-jobboard and platform, linked to one another by a tag
-([ADR 0032](decisions/0032-dashboards-as-jsonnet.md)).
+jobboard, platform and directive-copilot, linked to one another by a tag
+([ADR 0032](decisions/0032-dashboards-as-jsonnet.md)). directive-copilot
+reads Postgres views, not Prometheus, through its own data source
+([ADR 0041](decisions/0041-grafana-reads-directive-copilot-views.md)).
 To change one: edit the source, render with
 `scripts/check-dashboards.sh --write`, commit both, merge, and wait for the
 sync. Commands in

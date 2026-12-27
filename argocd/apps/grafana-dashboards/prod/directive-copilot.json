@@ -1,0 +1,621 @@
+{
+   "description": "directive-copilot usage from Postgres. Prod only. Days are Alberta days.",
+   "editable": false,
+   "links": [
+      {
+         "asDropdown": true,
+         "includeVars": true,
+         "tags": [
+            "homelab"
+         ],
+         "title": "Homelab dashboards",
+         "type": "dashboards"
+      }
+   ],
+   "panels": [
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 1,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT count(*) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at)",
+               "refId": "A"
+            }
+         ],
+         "title": "Questions",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "rate"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 2,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT count(*) FILTER (WHERE was_held)::float / NULLIF(count(*), 0) AS \"rate\", count(*) FILTER (WHERE was_held) AS \"held\", count(*) AS \"of questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running'",
+               "refId": "A"
+            }
+         ],
+         "title": "Held rate",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "Off-topic and failed questions are left out. Replies from before the current off-topic wording count as couldn't find.",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "rate"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 3,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT count(*) FILTER (WHERE answerable IS FALSE)::float / NULLIF(count(*), 0) AS \"rate\", count(*) FILTER (WHERE answerable IS FALSE) AS \"not found\", count(*) AS \"of questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running' AND status <> 'failed' AND off_topic IS FALSE",
+               "refId": "A"
+            }
+         ],
+         "title": "Couldn't find rate",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "rate"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 4,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT count(*) FILTER (WHERE status = 'failed')::float / NULLIF(count(*), 0) AS \"rate\", count(*) FILTER (WHERE status = 'failed') AS \"failed\", count(*) AS \"of questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running'",
+               "refId": "A"
+            }
+         ],
+         "title": "Failure rate",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "Questions with unknown cost are left out of the average and counted beside it.",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "average"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "currencyUSD"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 4
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 5,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT avg(cost_usd)::float AS \"average\", count(cost_usd) AS \"questions\", count(*) FILTER (WHERE cost_unknown) AS \"unknown cost\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running'",
+               "refId": "A"
+            }
+         ],
+         "title": "Average cost per question",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "Until the app finished its work; for a held answer, until it was held. Failed questions are left out.",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "p50"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "s"
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "p95"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "s"
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 7,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 6,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds_to_answer)::float AS \"p50\", percentile_cont(0.95) WITHIN GROUP (ORDER BY seconds_to_answer)::float AS \"p95\", count(seconds_to_answer) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running' AND status <> 'failed'",
+               "refId": "A"
+            }
+         ],
+         "title": "Answer time",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 80,
+                  "stacking": {
+                     "mode": "normal"
+                  }
+               },
+               "unit": "short"
+            }
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 7
+         },
+         "id": 7,
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "time_series",
+               "rawQuery": true,
+               "rawSql": "SELECT date_trunc('day', created_at, 'America/Edmonton') AS \"time\", status AS \"metric\", count(*) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at) GROUP BY 1, 2 ORDER BY 1, 2",
+               "refId": "A"
+            }
+         ],
+         "title": "Questions per day by status",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "Live questions only, not eval runs. Calls with unknown cost are not in the sum.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "drawStyle": "bars",
+                  "fillOpacity": 80,
+                  "stacking": {
+                     "mode": "normal"
+                  }
+               },
+               "unit": "currencyUSD"
+            }
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 7
+         },
+         "id": 8,
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "time_series",
+               "rawQuery": true,
+               "rawSql": "SELECT date_trunc('day', created_at, 'America/Edmonton') AS \"time\", model AS \"metric\", sum(cost_usd)::float AS \"cost\" FROM metrics.usage WHERE $__timeFilter(created_at) GROUP BY 1, 2 ORDER BY 1, 2",
+               "refId": "A"
+            }
+         ],
+         "title": "Cost per day by model",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "",
+         "fieldConfig": {
+            "defaults": {
+               "decimals": 0,
+               "min": 0
+            }
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 15
+         },
+         "id": 9,
+         "options": {
+            "orientation": "horizontal"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT coalesce(held_reason, 'unknown') AS \"name\", count(*) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND was_held GROUP BY 1 ORDER BY 2 DESC, 1",
+               "refId": "A"
+            }
+         ],
+         "title": "Why answers were held",
+         "type": "barchart"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "No decision: still waiting for review, or expired unreviewed.",
+         "fieldConfig": {
+            "defaults": {
+               "decimals": 0,
+               "min": 0
+            }
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 15
+         },
+         "id": 10,
+         "options": {
+            "orientation": "horizontal"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT coalesce(review_decision, 'no decision') AS \"name\", count(*) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND was_held GROUP BY 1 ORDER BY 2 DESC, 1",
+               "refId": "A"
+            }
+         ],
+         "title": "Reviewer decisions on held answers",
+         "type": "barchart"
+      },
+      {
+         "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "directive-copilot-db"
+         },
+         "description": "Average over finished questions that used a model.",
+         "fieldConfig": {
+            "defaults": {
+               "noValue": "no data"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 15
+         },
+         "id": 11,
+         "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "/.*/"
+            },
+            "textMode": "value_and_name"
+         },
+         "pluginVersion": "v11.4.0",
+         "targets": [
+            {
+               "datasource": {
+                  "type": "grafana-postgresql-datasource",
+                  "uid": "directive-copilot-db"
+               },
+               "editorMode": "code",
+               "format": "table",
+               "rawQuery": true,
+               "rawSql": "SELECT avg(input_tokens)::float AS \"input\", avg(output_tokens)::float AS \"output\", count(*) AS \"questions\" FROM metrics.runs WHERE $__timeFilter(created_at) AND status <> 'running' AND input_tokens + output_tokens > 0",
+               "refId": "A"
+            }
+         ],
+         "title": "Tokens per question",
+         "type": "stat"
+      }
+   ],
+   "refresh": "5m",
+   "schemaVersion": 39,
+   "tags": [
+      "homelab",
+      "app"
+   ],
+   "time": {
+      "from": "now-30d",
+      "to": "now"
+   },
+   "timezone": "America/Edmonton",
+   "title": "directive-copilot",
+   "uid": "directive-copilot"
+}
