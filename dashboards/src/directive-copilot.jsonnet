@@ -9,9 +9,7 @@
 //   couldn't find answerable and off_topic both false, over finished runs
 //                 that are neither failed nor off-topic
 //   answer time   seconds_to_answer: ends when the app finished, not at review
-// Days are America/Edmonton days, and so is the dashboard's timezone.
-// shortcut: Grafana 13.2.3 ships 2025a time zone data, which draws winter
-// dates an hour early (ADR 0041); America/Regina (UTC-6) until it updates.
+// Days are America/Edmonton days (ADR 0041).
 local g = import 'grafonnet-v11.4.0/main.libsonnet';
 local h = import 'homelab.libsonnet';
 
@@ -92,7 +90,10 @@ local at(x, y, w, hgt) = { gridPos: { x: x, y: y, w: w, h: hgt } };
 
 h.dashboard('directive-copilot', 'directive-copilot', ['app'])
 + g.dashboard.withDescription('directive-copilot usage from Postgres. Prod only. Days are Alberta days.')
-+ g.dashboard.withTimezone('America/Edmonton')
+// Grafana's own time zone data is older than Alberta's move to permanent
+// UTC-6, which Regina already has. Switch back to America/Edmonton once a
+// Grafana upgrade includes tzdata 2026c or later.
++ g.dashboard.withTimezone('America/Regina')
 + g.dashboard.time.withFrom('now-30d')
 + g.dashboard.withRefresh('5m')
 + g.dashboard.withPanels([

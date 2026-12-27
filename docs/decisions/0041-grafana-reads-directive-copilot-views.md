@@ -25,6 +25,8 @@ change) and Prometheus metrics from the app (needs app code, no history).
   repositories.
 - A rebuilt server needs the manual password step (`docs/rebuild.md`).
 - Grafana reaches into the app's namespace to Postgres, without TLS.
-- Days are `America/Edmonton` days. Postgres 16's time zone data (2026f)
-  keeps Alberta on UTC-6 from November 2026. Grafana 13.2.3 ships 2025a,
-  which still moves it to UTC-7 in winter.
+- Days are `America/Edmonton` days in the queries, but the dashboard's
+  timezone is `America/Regina` (UTC-6 all year). Grafana 13.2.3's own time
+  zone data (2025a) is older than Alberta's move to permanent UTC-6 and
+  would draw winter days under the previous date. Switch back to
+  `America/Edmonton` once a Grafana upgrade includes tzdata 2026c or later.

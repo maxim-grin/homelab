@@ -615,7 +615,7 @@
       "from": "now-30d",
       "to": "now"
    },
-   "timezone": "America/Edmonton",
+   "timezone": "America/Regina",
    "title": "directive-copilot",
    "uid": "directive-copilot"
 }
