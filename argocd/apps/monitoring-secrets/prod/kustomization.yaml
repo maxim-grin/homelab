@@ -13,3 +13,4 @@ resources:
   - grafana-admin-secret.yaml
   - alertmanager-config-secret.yaml
   - prometheus-basic-auth-secret.yaml
+  - directive-copilot-datasource-secret.yaml
