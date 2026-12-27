@@ -904,6 +904,8 @@ from `secret.yaml`.
     line, without which `monitoring-secrets` cannot render; `kv-dev`
     holds the plain pair,
     [runbook](runbooks/playbooks-and-terraform.md#seed-the-remote-write-credential)),
+    `monitoring/directive-copilot-db` (the `metrics_reader` database
+    password, without which `monitoring-secrets` cannot render either),
     `jobboard/db` and `jobboard/ghcr` (database password and URL, cookie
     secret, image pull secret;
     [seed check](runbooks/checks.md#check-the-prod-jobboard-seed)), and
@@ -1055,6 +1057,19 @@ from `secret.yaml`.
     [Dump directive-copilot's database](runbooks/backups-and-recovery.md#dump-directive-copilots-database).
     It holds no directives until you
     [ingest them](runbooks/checks.md#ingest-the-directives).
+
+    Then, with the database created or restored and the `metrics_reader`
+    role in it (a directive-copilot migration creates it without a
+    login), set its password and allow login; Grafana's
+    `directive-copilot` data source signs in with it. At the `\password`
+    prompt, enter `kv-prod` `monitoring/directive-copilot-db` `password`
+    from `secret.yaml`:
+
+    ```bash
+    kubectl --kubeconfig "${PROD_KC:?}" -n directive-copilot exec -it postgres-0 -- \
+      psql -U copilot -d copilot \
+      -c '\password metrics_reader' -c 'ALTER ROLE metrics_reader LOGIN'
+    ```
 
 19. **Alerting rollout** — the Proxmox exporter, scrapes and alert rules,
     delivered by `root-prod` from `main`

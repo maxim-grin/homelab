@@ -1,6 +1,6 @@
 # directive-copilot Grafana dashboard: design
 
-Status: **waiting for the `metrics` view SQL.** This file is a working
+Status: **data source written; the dashboard waits for the `metrics` view SQL.** This file is a working
 spec. It is force-added to the draft PR so it can be reviewed, and is
 removed (`git rm`) before the PR is marked ready.
 
@@ -54,6 +54,10 @@ Not in it:
   defaults; confirm on the live cluster after sync.
 - The password must be hex (or at least free of `$`): Grafana expands
   variables in provisioning files.
+- It starts in `secret.yaml`, reaches Vault through `playbooks/vault.yaml`
+  and the Secret through AVP. A directive-copilot 0.12.0 migration creates
+  `metrics_reader` without a login; the operator sets the password and
+  allows login by hand (`docs/rebuild.md`), with no job.
 
 ## Dashboard
 
@@ -115,8 +119,7 @@ Rules:
 
 - A `vault_kv` entry for `monitoring/directive-copilot-db` in
   `ansible/secret.yaml.example`.
-- The runbook step that seeds the Vault value and sets the role's
-  password.
+- The `docs/rebuild.md` step that sets the role's password.
 
 ## Merge gate
 
