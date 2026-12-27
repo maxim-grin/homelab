@@ -85,25 +85,62 @@ Rules:
 
 - Every rate shows the number of questions beside it.
 - Runs still in progress do not count in rates.
-- Proposed: an unknown cost is left out of the average, not counted as 0,
-  and a period with no questions shows no rate rather than 0%.
+- An unknown cost (`cost_unknown`) is left out of the average, and the
+  panel shows how many there are. A period with nothing to divide by
+  shows no rate.
 
-## What the views need to expose
+## Definitions (from the approved app design)
 
-- Per run: created and finished times, status, total cost (null when
-  unknown), token counts.
-- An off-topic flag separate from "couldn't find".
-- For held runs: that the run was held (also after review changes its
-  status), why, and the reviewer's decision.
-- Cost by model, dated.
+- **In progress:** status `running`; in no rate. Everything else counts,
+  failed runs included. **Failed:** status `failed`.
+- **Held:** `was_held`, not status; it stays true after review or expiry.
+  Reason `held_reason`, reviewer's choice `review_decision`.
+- **Couldn't find:** not answerable and not off-topic, over finished runs
+  that are neither off-topic nor failed. Panel description: "Replies from
+  before the current off-topic wording count as couldn't find."
+- **Answer time:** `seconds_to_answer`; for a held answer it ends at the
+  hold, never at the review.
+
+## Planned views
+
+Not final; test against the pasted SQL.
+
+- `metrics.runs`: `id`, `created_at`, `status`, `answerable`, `off_topic`,
+  `was_held`, `held_reason`, `review_decision`, `seconds_to_answer`,
+  `input_tokens`, `output_tokens`, `cost_usd`, `cost_unknown`.
+- `metrics.usage`: `run_id`, `created_at`, `node`, `kind`, `model`,
+  `input_tokens`, `output_tokens`, `cost_usd`.
 - `metrics_reader`: `USAGE` on the schema, `SELECT` on the views only.
 
-## Open until the SQL arrives
+## Panel sketch (untested)
 
-- View and column names.
-- Which statuses count as held, failed and in progress, and so each
-  rate's denominator.
-- Where answer time ends for a held run: at the hold or at the review.
+Every query filters `$__timeFilter(created_at)`. `done` means
+`status <> 'running'`; `found` means
+`done AND status <> 'failed' AND off_topic IS NOT TRUE`.
+
+| Panel | From `metrics.runs` unless said |
+| --- | --- |
+| Questions | `count(*)`, running included |
+| Held rate | `count(*) FILTER (WHERE was_held)` over `done`; also both counts |
+| Couldn't find | `answerable IS FALSE` within `found`, over `found`; also both counts |
+| Failure rate | `status = 'failed'` over `done`; also both counts |
+| Average cost | `avg(cost_usd)` where `done AND NOT cost_unknown`; count of `cost_unknown` |
+| p50, p95 | `percentile_cont` of `seconds_to_answer` |
+| Per day by status | `$__timeGroupAlias(created_at, '1d'), status, count(*)` |
+| Cost per day by model | `metrics.usage`: `sum(cost_usd)` by day and `model` |
+| Why held | count by `held_reason` where `was_held` |
+| Reviewer decisions | count by `coalesce(review_decision, 'no decision')` where `was_held` |
+| Tokens per question | `avg(input_tokens)`, `avg(output_tokens)` over `done` |
+
+Rates divide by `NULLIF(count, 0)`.
+
+Proposed, not from the app design:
+
+- Average cost and tokens leave out running runs, whose totals are partial.
+- Answer time leaves out failed runs: they gave no answer.
+- Cost by model counts only rows with a `run_id`, so eval runs stay out.
+- One run is one question.
+- Days are UTC days.
 
 ## Verification
 
