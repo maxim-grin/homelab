@@ -39,7 +39,7 @@ env:
   # renovate: datasource=github-releases depName=google/go-jsonnet extractVersion=^v(?<version>.+)$
   JSONNET_VERSION: "0.22.0"
   # renovate: datasource=github-releases depName=jsonnet-bundler/jsonnet-bundler extractVersion=^v(?<version>.+)$
-  JB_VERSION: "0.6.0"
+  JB_VERSION: "0.6.1"
   # SHA-256 of each release asset downloaded below, from GitHub's per-asset
   # digest (ADR 0017). For a new version:
   #   gh api repos/<owner>/<repo>/releases/tags/<tag> \
